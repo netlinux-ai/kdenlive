@@ -1,28 +1,150 @@
-name: Trigger dev build
-# All build/test/publish happens on dev (the netlinux nightly host).
-# This GHA workflow is a thin trigger: on every push, sign and POST the
-# commit info to the apt-server webhook, which SSHes to dev and starts
-# a single-repo build for both bookworm and resolute suites.
-
-on:
+# Build manifest — replayed by the netlinux dev pipeline.
+# Not auto-triggered in GHA; use `gh workflow run release-deb.yml` to
+# run manually on a GitHub-hosted runner.
+name: Build .deb package (dual-suite)
+true:
   push:
-
+    branches:
+    - main
+permissions:
+  contents: write
 jobs:
-  trigger:
-    runs-on: ubuntu-latest
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - target: bookworm
+          container: debian:bookworm
+        - target: resolute
+          container: ubuntu:26.04
+    runs-on: ubuntu-24.04
+    container:
+      image: ${{ matrix.container }}
     steps:
-      - name: Notify dev build pipeline
-        env:
-          REPO: ${{ github.repository }}
-          SHA: ${{ github.sha }}
-          REF: ${{ github.ref }}
-          SECRET: ${{ secrets.WEBHOOK_SECRET }}
-        run: |
-          PAYLOAD=$(printf '{"repo":"%s","sha":"%s","ref":"%s"}' "$REPO" "$SHA" "$REF")
-          SIGNATURE=$(printf %s "$PAYLOAD" | openssl dgst -sha256 -hmac "$SECRET" -binary | xxd -p -c 256)
-          echo "Dispatching build for $REPO @ ${SHA:0:8} ($REF)"
-          curl -sSf -X POST \
-            -H "Content-Type: application/json" \
-            -H "X-Webhook-Signature: sha256=${SIGNATURE}" \
-            -d "$PAYLOAD" \
-            https://packages.netlinux.co.uk/webhook/build
+    - name: Bootstrap container
+      run: "apt-get update\napt-get install -y --no-install-recommends \\\n  ca-certificates curl git xz-utils zstd \\\n \
+        \ build-essential dpkg-dev sudo\n"
+    - uses: actions/checkout@v4
+    - name: Free disk space
+      run: "rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc \\\n  /usr/local/graalvm /usr/local/share/powershell\
+        \ \\\n  /usr/local/lib/node_modules /usr/local/share/chromium \\\n  /opt/hostedtoolcache\napt-get clean\ndf -h /\n"
+    - name: Add KDE Neon repository for KF6/Qt6
+      run: "curl -fsSL https://archive.neon.kde.org/public.key \\\n  | sudo gpg --dearmor -o /usr/share/keyrings/neon-archive-keyring.gpg\n\
+        echo \"deb [signed-by=/usr/share/keyrings/neon-archive-keyring.gpg] \\\n  https://archive.neon.kde.org/user noble\
+        \ main\" \\\n  | tee /etc/apt/sources.list.d/kde-neon.list\n# Pin KDE Neon packages higher so KF6/Qt6 are preferred\n\
+        cat <<'PIN' | tee /etc/apt/preferences.d/kde-neon\nPackage: *\nPin: origin archive.neon.kde.org\nPin-Priority: 550\n\
+        PIN\n"
+    - name: Install build dependencies
+      run: "apt-get update\napt-get install -y \\\n  checkinstall cmake extra-cmake-modules ninja-build patchelf \\\n  qt6-base-dev\
+        \ qt6-svg-dev qt6-multimedia-dev qt6-networkauth-dev \\\n  qt6-declarative-dev qt6-declarative-private-dev \\\n  qml6-module-qtqml-workerscript\
+        \ qml6-module-qtquick-window \\\n  libkf6archive-dev libkf6bookmarks-dev libkf6config-dev \\\n  libkf6configwidgets-dev\
+        \ libkf6coreaddons-dev libkf6crash-dev \\\n  libkf6dbusaddons-dev libkf6doctools-dev libkf6filemetadata-dev \\\n \
+        \ libkf6guiaddons-dev libkf6iconthemes-dev libkf6kio-dev \\\n  libkf6newstuff-dev libkf6notifications-dev libkf6notifyconfig-dev\
+        \ \\\n  libkf6purpose-dev libkf6solid-dev libkf6textwidgets-dev \\\n  libkf6widgetsaddons-dev libkf6xmlgui-dev \\\n\
+        \  frei0r-plugins-dev ffmpeg mediainfo \\\n  libfftw3-dev libsdl2-dev libxml2-dev \\\n  libavdevice-dev librtaudio-dev\
+        \ libsox-dev \\\n  libdv4-dev libmovit-dev librubberband-dev \\\n  libswscale-dev libebur128-dev libopencv-dev \\\n\
+        \  libsamplerate0-dev libvidstab-dev libexif-dev \\\n  libpango1.0-dev libvorbis-dev \\\n  libavformat-dev libavcodec-dev\
+        \ libswresample-dev libavutil-dev \\\n  libarchive-dev libjack-jackd2-dev \\\n  python3-dev swig libv4l-dev \\\n \
+        \ ladspa-sdk qt6-5compat-dev\n"
+    - name: Clone and build KDDockWidgets
+      run: "git clone --depth 1 --branch v2.3.0 \\\n  https://github.com/KDAB/KDDockWidgets.git\ncmake -B KDDockWidgets/_build\
+        \ KDDockWidgets -GNinja \\\n  -DCMAKE_INSTALL_PREFIX=/usr \\\n  -DKDDockWidgets_QT6=ON \\\n  -DKDDockWidgets_FRONTENDS=qtwidgets\n\
+        ninja -C KDDockWidgets/_build\nsudo ninja -C KDDockWidgets/_build install\n"
+    - name: Clone and build MLT
+      run: "git clone --depth 1 --branch v7.34.1 --recurse-submodules \\\n  https://github.com/mltframework/mlt.git\ncmake\
+        \ -B mlt/_build mlt -GNinja \\\n  -DCMAKE_INSTALL_PREFIX=/usr \\\n  -DMOD_QT=OFF -DMOD_QT6=ON \\\n  -DMOD_GLAXNIMATE=OFF\
+        \ -DMOD_GLAXNIMATE_QT6=ON \\\n  -DMOD_KDENLIVE=ON -DSWIG_PYTHON=ON -DMOD_OPENCV=ON\nninja -C mlt/_build\nsudo ninja\
+        \ -C mlt/_build install\n"
+    - name: Clone Kdenlive
+      run: "git clone --depth 1 --branch v25.12.2 \\\n  https://github.com/KDE/kdenlive.git\n"
+    - name: Apply NetLinux patches
+      run: "cd kdenlive\nfor p in ../patches/*.patch; do\n  [ -f \"$p\" ] || continue\n  echo \"Applying $(basename $p)...\"\
+        \n  git apply \"$p\"\ndone\n"
+    - name: Build Kdenlive
+      run: "cmake -B kdenlive/_build kdenlive -GNinja \\\n  -DCMAKE_INSTALL_PREFIX=/usr \\\n  -DKDE_INSTALL_USE_QT_SYS_PATHS=ON\
+        \ \\\n  -DRELEASE_BUILD=ON \\\n  -DCMAKE_BUILD_TYPE=Release \\\n  -DBUILD_TESTING=OFF \\\n  -DFETCH_OTIO=ON\nninja\
+        \ -C kdenlive/_build\n"
+    - name: Assemble staging directory
+      run: "STAGING=/tmp/staging\nPRIVLIB=\"$STAGING/usr/lib/x86_64-linux-gnu/kdenlive\"\n\n# Install kdenlive to staging\n\
+        sudo DESTDIR=$STAGING ninja -C kdenlive/_build install\n\n# Install MLT to staging\nsudo DESTDIR=$STAGING ninja -C\
+        \ mlt/_build install\n\n# Install KDDockWidgets to staging\nsudo DESTDIR=$STAGING ninja -C KDDockWidgets/_build install\n\
+        \n# Create private lib directory for KF6/Qt6 from Neon\nmkdir -p \"$PRIVLIB\"\n\n# Bundle KF6 shared libraries\nfor\
+        \ lib in /usr/lib/x86_64-linux-gnu/libKF6*.so*; do\n  [ -f \"$lib\" ] || continue\n  cp -a \"$lib\" \"$PRIVLIB/\"\n\
+        done\n\n# Bundle Qt6 shared libraries from Neon\nfor lib in /usr/lib/x86_64-linux-gnu/libQt6*.so*; do\n  [ -f \"$lib\"\
+        \ ] || continue\n  cp -a \"$lib\" \"$PRIVLIB/\"\ndone\n\n# Bundle Qt6 plugins into private dir\nif [ -d /usr/lib/x86_64-linux-gnu/qt6/plugins\
+        \ ]; then\n  mkdir -p \"$PRIVLIB/qt6\"\n  cp -a /usr/lib/x86_64-linux-gnu/qt6/plugins \"$PRIVLIB/qt6/\"\nfi\n\n# Bundle\
+        \ Qt6 QML modules into private dir\nif [ -d /usr/lib/x86_64-linux-gnu/qt6/qml ]; then\n  cp -a /usr/lib/x86_64-linux-gnu/qt6/qml\
+        \ \"$PRIVLIB/qt6/\"\nfi\n\n# Bundle KF6 plugins\nfor dir in /usr/lib/x86_64-linux-gnu/qt6/plugins/kf6; do\n  if [\
+        \ -d \"$dir\" ]; then\n    cp -a \"$dir\" \"$PRIVLIB/qt6/plugins/\"\n  fi\ndone\n\n# Rename the real binary and create\
+        \ a wrapper script\nmv \"$STAGING/usr/bin/kdenlive\" \"$STAGING/usr/bin/kdenlive.real\"\ncat <<'WRAPPER' | tee \"\
+        $STAGING/usr/bin/kdenlive\"\n#!/bin/sh\nKDENLIVE_PRIVLIB=/usr/lib/x86_64-linux-gnu/kdenlive\nexport LD_LIBRARY_PATH=\"\
+        $KDENLIVE_PRIVLIB:$LD_LIBRARY_PATH\"\nexport QT_PLUGIN_PATH=\"$KDENLIVE_PRIVLIB/qt6/plugins:$QT_PLUGIN_PATH\"\nexport\
+        \ QML2_IMPORT_PATH=\"$KDENLIVE_PRIVLIB/qt6/qml:$QML2_IMPORT_PATH\"\nexec /usr/bin/kdenlive.real \"$@\"\nWRAPPER\n\
+        chmod 755 \"$STAGING/usr/bin/kdenlive\"\n\n# Set RPATH on the real binary and MLT modules\nsudo patchelf --set-rpath\
+        \ '$ORIGIN/../lib/x86_64-linux-gnu/kdenlive:/usr/lib/x86_64-linux-gnu' \\\n  \"$STAGING/usr/bin/kdenlive.real\" ||\
+        \ true\n\necho \"Staging size:\"\ndu -sh $STAGING/usr/\n\necho \"Private lib count:\"\nfind \"$PRIVLIB\" -name '*.so*'\
+        \ | wc -l\n"
+    - name: Determine version
+      id: version
+      run: 'base="25.12.2"
+
+        rev=${{ github.run_number }}
+
+        echo "version=${base}-${rev}netlinux1~${{ matrix.target }}1" >> "$GITHUB_OUTPUT"
+
+        echo "tag=v${base}-${rev}netlinux1~${{ matrix.target }}1" >> "$GITHUB_OUTPUT"
+
+        '
+    - name: Package with checkinstall
+      run: "checkinstall --default \\\n  --pkgname=kdenlive \\\n  --pkgversion=\"${{ steps.version.outputs.version }}\" \\\
+        \n  --maintainer=\"graham@netlinux.co.uk\" \\\n  --requires=\"ffmpeg,mediainfo,frei0r-plugins,breeze-icon-theme,\\\
+        \nlibglib2.0-0t64,libgl1,libegl1,libx11-6,libxkbcommon0,\\\nlibfontconfig1,libfreetype6,libpng16-16t64,libjpeg8,\\\
+        \nlibfftw3-double3,libsdl2-2.0-0,libxml2\" \\\n  --pakdir=. \\\n  --install=no \\\n  --fstrans=no \\\n  bash -c 'cp\
+        \ -a /tmp/staging/usr/* /usr/'\n"
+    - name: Repack .deb for reprepro compatibility
+      run: "DEB=$(ls kdenlive_*.deb)\nchmod 666 \"$DEB\"\nmkdir repack && cd repack\nar x \"../$DEB\"\nfor f in *.zst; do\n\
+        \  [ -f \"$f\" ] || continue\n  zstd -d \"$f\"\n  xz \"${f%.zst}\"\n  rm \"$f\"\ndone\n# Add epoch 5: to supersede\
+        \ distro's epoch:4 packages\nmkdir ctrl && cd ctrl\ntar xf ../control.tar.xz\nsed -i 's/^Version: /Version: 5:/' control\n\
+        tar cJf ../control.tar.xz ./*\ncd .. && rm -rf ctrl\nrm \"../$DEB\"\nar rcs \"../$DEB\" debian-binary control.tar.xz\
+        \ data.tar.xz\n"
+    - uses: actions/upload-artifact@v4
+      with:
+        name: deb-${{ matrix.target }}
+        path: '**/*.deb
+
+          '
+        if-no-files-found: error
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+    - uses: actions/download-artifact@v4
+      with:
+        path: artifacts
+    - name: Compute tag
+      id: tag
+      run: echo "tag=v${{ github.run_number }}-dualsuite" >> "$GITHUB_OUTPUT"
+    - name: Create GitHub Release
+      uses: softprops/action-gh-release@v2
+      with:
+        tag_name: ${{ steps.tag.outputs.tag }}
+        name: Build ${{ github.run_number }} (bookworm + resolute)
+        body: 'Dual-suite build from commit ${{ github.sha }}.
+
+          Both ~bookworm1 and ~resolute1 .debs are attached.
+
+          '
+        files: artifacts/**/*.deb
+        fail_on_unmatched_files: true
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    - name: Notify package repository
+      run: "sleep 5\nPAYLOAD='{\"repo\":\"netlinux-ai/kdenlive\",\"tag\":\"${{ steps.tag.outputs.tag }}\"}'\nSIGNATURE=$(echo\
+        \ -n \"$PAYLOAD\" \\\n  | openssl dgst -sha256 -hmac \"${{ secrets.WEBHOOK_SECRET }}\" -binary \\\n  | xxd -p -c 256)\n\
+        curl -sf -X POST \\\n  -H \"Content-Type: application/json\" \\\n  -H \"X-Webhook-Signature: sha256=${SIGNATURE}\"\
+        \ \\\n  -d \"$PAYLOAD\" \\\n  https://packages.netlinux.co.uk/webhook/update-repo\n"
+'on':
+  workflow_dispatch: null
