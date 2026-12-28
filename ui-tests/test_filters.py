@@ -12,15 +12,16 @@ CHUNKS = 6
 NOT_OFFERED = {"sox.hilbert", "sox.loudness", "sox.vad", "avfilter.blackdetect_vulkan"}
 
 
-def melt(*args):
-    return subprocess.run(["melt", *args], capture_output=True, text=True, errors="replace", timeout=120)
+def melt(cwd, *args):
+    # some filters write files into the current directory
+    return subprocess.run(["melt", *args], cwd=cwd, capture_output=True, text=True, errors="replace", timeout=120)
 
 
 def crashes(clip, name, image_format, then):
     args = [str(clip), "out=3", "-attach", name, *then, "-consumer", "null", "real_time=-1",
             "terminate_on_pause=1", f"mlt_image_format={image_format}"]
     try:
-        code = melt(*args).returncode
+        code = melt(clip.parent, *args).returncode
     except subprocess.TimeoutExpired:
         return None  # slow is not what we are looking for
     if code < 0 or code >= 128:
@@ -33,7 +34,7 @@ def test_no_filter_crashes(tmp_path, chunk):
     clip = tmp_path / "clip.mp4"
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=duration=1:size=640x360:rate=25", "-f", "lavfi",
                     "-i", "sine=duration=1", "-shortest", str(clip)], check=True, timeout=60)
-    names = re.findall(r"^  - (\S+)$", melt("-query", "filters").stdout, re.MULTILINE)
+    names = re.findall(r"^  - (\S+)$", melt(tmp_path, "-query", "filters").stdout, re.MULTILINE)
     assert len(names) > 300, names
     cases = [(clip, name, image_format, then) for name in names[chunk::CHUNKS] if name not in NOT_OFFERED for image_format in ("rgba", "yuv422")
              for then in ([], ["-attach", "boxblur"])]
