@@ -60,3 +60,4 @@ in the `netlinux-ai/nightly-ci` repository.
 | The `avfilter.waveform` effect followed by an RGB effect such as box blur segfaults Kdenlive. The fault is in FFmpeg 8.0.1: `ffmpeg -f lavfi -i testsrc -vf format=rgba,waveform -f null -` crashes on its own | Worked around in MLT (our patch 0002), test in `test_reported_bugs.py`. Worth reporting to FFmpeg/Ubuntu and MLT |
 | `sox.hilbert`, `sox.loudness`, `sox.vad` abort, and `avfilter.blackdetect_vulkan` segfaults | Left: Kdenlive offers none of them. Anything which writes effects by name, such as an assistant, must keep to Kdenlive's list |
 | `Escape` does not get back to the main window after `add_text_clip`, `load_layout2` or `manage_cache` | Not looked into; may be intended |
+| Adding a preset effect such as "Secondary color correction" took two undos, the first doing nothing | Fixed (our patch), test in `editingtest.cpp`. Still in upstream on 2026-12-28: worth reporting |

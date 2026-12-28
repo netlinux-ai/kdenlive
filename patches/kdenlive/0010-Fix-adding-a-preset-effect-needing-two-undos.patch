@@ -1,0 +1,20 @@
+Fix adding a preset effect needing two undos
+
+The preset pushed its own undo step, and then the caller pushed an empty one, so
+the first undo did nothing. Callers building a larger operation also could not
+undo the preset with it.
+
+diff --git a/src/effects/effectstack/model/effectstackmodel.cpp b/src/effects/effectstack/model/effectstackmodel.cpp
+index fdc44c5706..723f6e249b 100644
+--- a/src/effects/effectstack/model/effectstackmodel.cpp
++++ b/src/effects/effectstack/model/effectstackmodel.cpp
+@@ -753,7 +753,8 @@ std::pair<bool, bool> EffectStackModel::doAppendEffect(const QString &effectId,
+     std::unordered_set<int> previousFadeOut = m_fadeOuts;
+     if (EffectsRepository::get()->isGroup(effectId)) {
+         QDomElement doc = EffectsRepository::get()->getXml(effectId);
+-        return {copyXmlEffect(doc), false};
++        // part of the caller's operation: copyXmlEffect() would push an undo step of its own
++        return {fromXml(doc, undo, redo), false};
+     }
+     auto effect = EffectItemModel::construct(effectId, shared_from_this());
+     PlaylistState::ClipState state = pCore->getItemState(m_ownerId).first;

@@ -1,0 +1,70 @@
+Test that every composition and track effect can be added and undone
+
+diff --git a/tests/editingtest.cpp b/tests/editingtest.cpp
+index e6058584ce..1d86a79d21 100644
+--- a/tests/editingtest.cpp
++++ b/tests/editingtest.cpp
+@@ -9,6 +9,8 @@
+ #include "core.h"
+ #include "doc/docundostack.hpp"
+ #include "doc/kdenlivedoc.h"
++#include "effects/effectsrepository.hpp"
++#include "transitions/transitionsrepository.hpp"
+ 
+ using namespace fakeit;
+ 
+@@ -143,3 +145,54 @@ TEST_CASE("Editing operations undo and redo exactly", "[Editing]")
+     timeline.reset();
+     pCore->projectManager()->closeCurrentDocument(false, false);
+ }
++
++TEST_CASE("Every composition and track effect can be added and undone", "[Editing]")
++{
++    auto binModel = pCore->projectItemModel();
++    binModel->clean();
++    std::shared_ptr<DocUndoStack> undoStack = std::make_shared<DocUndoStack>(nullptr);
++    KdenliveDoc document(undoStack, {2, 2});
++    pCore->projectManager()->testSetDocument(&document);
++    QDateTime documentDate = QDateTime::currentDateTime();
++    KdenliveTests::updateTimeline(false, QString(), QString(), documentDate, 0);
++    auto timeline = document.getTimeline(document.uuid());
++    pCore->projectManager()->testSetActiveTimeline(timeline);
++    const int video = timeline->getTrackIndexFromPosition(3);
++
++    const auto compositions = TransitionsRepository::get()->getNames();
++    REQUIRE(compositions.size() > 20);
++    for (const auto &composition : compositions) {
++        if (!TransitionsRepository::get()->isComposition(composition.first)) {
++            continue;
++        }
++        INFO(composition.first.toStdString());
++        int id = -1;
++        REQUIRE(timeline->requestCompositionInsertion(composition.first, video, 10, 20, nullptr, id));
++        REQUIRE(timeline->checkConsistency(timeline->getGuideModel()->getSnapPoints()));
++        undoStack->undo();
++        REQUIRE(timeline->getCompositionsCount() == 0);
++        undoStack->redo();
++        REQUIRE(timeline->getCompositionsCount() == 1);
++        undoStack->undo();
++    }
++
++    const auto effects = EffectsRepository::get()->getNames();
++    REQUIRE(effects.size() > 100);
++    auto stack = timeline->getTrackEffectStackModel(video);
++    for (const auto &effect : effects) {
++        INFO(effect.first.toStdString());
++        const int index = undoStack->index();
++        // an audio effect on a video track, or the other way round, is refused: that is fine, but must change nothing
++        const bool added = timeline->addTrackEffect(video, effect.first);
++        // some entries are presets made of several effects, but one undo must take them all away
++        REQUIRE((stack->rowCount() > 0) == added);
++        if (added) {
++            REQUIRE(undoStack->index() == index + 1);
++            undoStack->undo();
++            REQUIRE(stack->rowCount() == 0);
++        }
++    }
++
++    timeline.reset();
++    pCore->projectManager()->closeCurrentDocument(false, false);
++}

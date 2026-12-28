@@ -22,11 +22,15 @@ def actions_in_log():
         return sorted({r[2] for r in rows if r[:2] == ["have", "action"]})
 
 
-def trigger(app, name):
+def dbus(app, method, argument):
     subprocess.run(["dbus-send", "--session", f"--dest=org.kde.kdenlive-{app.proc.pid}", "--type=method_call",
-                    "/kdenlive/MainWindow_1", "org.kde.kdenlive.MainWindow.triggerAction", f"string:{name}"],
+                    "/kdenlive/MainWindow_1", f"org.kde.kdenlive.MainWindow.{method}", f"string:{argument}"],
                    check=True, timeout=30)
     time.sleep(0.3)
+
+
+def trigger(app, name):
+    dbus(app, "triggerAction", name)
 
 
 def close_dialogs(app):
@@ -78,3 +82,36 @@ def test_every_action(launch, media, tmp_path, chunk):
     print("stuck:", stuck, flush=True)
     assert not crashes, f"crashed on: {crashes}"
     assert len(stuck) <= 5, f"could not get back to the main window after: {stuck}"
+
+
+@pytest.mark.parametrize("chunk", range(CHUNKS))
+def test_every_effect(launch, media, tmp_path, chunk):
+    """Apply each effect to a clip, which also builds its settings panel, then undo it."""
+    starts = itertools.count()
+
+    def start():
+        profile = tmp_path / f"profile{next(starts)}"
+        env = {f"XDG_{kind}_HOME": str(profile / kind.lower()) for kind in ("CONFIG", "DATA", "CACHE", "STATE")}
+        app = launch(env={"KDENLIVE_USAGE_LOG": USAGE, **env})
+        app.import_file(media)
+        app.insert_in_timeline()
+        return app
+
+    app = start()
+    with open(USAGE) as log:
+        offered = sorted({line.split("\t")[2].strip() for line in log if line.startswith("have\teffect\t")})
+    assert len(offered) > 200, "the usage log lists too few effects"
+    crashes = []
+    for name in offered[chunk::CHUNKS]:
+        print("effect", name, flush=True)
+        try:
+            trigger(app, "select_timeline_clip")
+            dbus(app, "addEffect", name)
+            close_dialogs(app)
+            trigger(app, "edit_undo")
+        except Exception as error:
+            print("lost after", name, error, flush=True)
+        if app.proc.poll() is not None:
+            crashes.append(name)
+            app = start()
+    assert not crashes, f"crashed on: {crashes}"
