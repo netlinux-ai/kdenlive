@@ -45,3 +45,10 @@ no reproduction of their own here yet.
 | 514149, 517591 | From the code these look already fixed in 26.12.0; not tested |
 
 Windows and macOS reports are outside what we can test here.
+
+## Found by our own tests, not yet looked into
+
+On 2026-12-28 KDE's `changespeed` GUI test (`src/kdenlive/appiumtests/`) failed on a freshly installed
+Ubuntu 26.04, with our patched release. It passes on dev, so a missing package or a dependence on dev's
+setup is possible. Run `./ui.sh changespeed` to check on dev; the bare system was made by `test-kdenlive.sh`
+in the `netlinux-ai/nightly-ci` repository.
