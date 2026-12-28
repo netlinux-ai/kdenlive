@@ -50,3 +50,5 @@ rendering and real audio output.
 `./coverage.sh` on dev measures how much of Kdenlive's C++ the tests run, separately for the unit and GUI tests.
 It builds its own instrumented copy (about 11 GB in `build/coverage`), so the normal build is left alone.
 Reports are in `build/coverage/report`; `functions.txt` lists what never ran. QML and MLT are not measured.
+It also reports usage coverage: the menu actions, effects and compositions the GUI tests used (`unused.txt` for the
+rest). Kdenlive logs these only when `KDENLIVE_USAGE_LOG` names a file, which also lets tests fire actions over D-Bus.

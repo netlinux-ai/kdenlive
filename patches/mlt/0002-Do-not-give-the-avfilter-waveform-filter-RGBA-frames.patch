@@ -1,0 +1,14 @@
+Do not give the avfilter waveform filter RGBA frames
+
+FFmpeg 8.0.1 segfaults on format=rgba,waveform, taking down any program which
+renders the effect with an RGBA consumer or before an RGB filter such as boxblur.
+
+diff --git a/src/modules/avformat/yuv_only.txt b/src/modules/avformat/yuv_only.txt
+index de3480b5..b38054f0 100644
+--- a/src/modules/avformat/yuv_only.txt
++++ b/src/modules/avformat/yuv_only.txt
+@@ -2,3 +2,4 @@ fspp
+ smartblur
+ vaguedenoiser
+ unsharp
++avfilter.waveform

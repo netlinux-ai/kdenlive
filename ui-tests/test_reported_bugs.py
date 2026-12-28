@@ -85,3 +85,9 @@ def test_512264_wave_moves_transparency(tmp_path):
     black = sum(max(pixels[i:i + 3]) < 30 for i in range(0, len(pixels), 3))
     assert len(pixels) == 640 * 360 * 3
     assert black < 300, f"{black} black pixels between a red shape and a blue background"
+
+
+def test_waveform_before_box_blur():
+    """FFmpeg 8.0.1 segfaults if its waveform filter is given RGBA; MLT did so when an RGB filter followed."""
+    subprocess.run(["melt", "color:red", "out=3", "-attach", "avfilter.waveform", "-attach", "boxblur", "-consumer",
+                    "null", "real_time=-1", "terminate_on_pause=1"], check=True, timeout=60)

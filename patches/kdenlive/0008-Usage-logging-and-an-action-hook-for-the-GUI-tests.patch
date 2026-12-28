@@ -1,0 +1,153 @@
+Usage logging and an action hook for the GUI tests
+
+Both do nothing unless KDENLIVE_USAGE_LOG is set.
+
+diff --git a/src/effects/effectstack/model/effectstackmodel.cpp b/src/effects/effectstack/model/effectstackmodel.cpp
+index 920f087a89..7221874521 100644
+--- a/src/effects/effectstack/model/effectstackmodel.cpp
++++ b/src/effects/effectstack/model/effectstackmodel.cpp
+@@ -13,6 +13,7 @@
+ #include "macros.hpp"
+ #include "mainwindow.h"
+ #include "timeline2/model/timelinemodel.hpp"
++#include "utils/usagelog.h"
+ #include <profiles/profilemodel.hpp>
+ #include <stack>
+ #include <utility>
+@@ -726,6 +727,7 @@ std::pair<bool, bool> EffectStackModel::appendEffectWithUndo(const QString &effe
+ 
+ bool EffectStackModel::appendEffect(const QString &effectId, bool makeCurrent, stringMap params)
+ {
++    usageLog("used", "effect", effectId);
+     Fun undo = []() { return true; };
+     Fun redo = []() { return true; };
+     bool result = doAppendEffect(effectId, makeCurrent, params, undo, redo).first;
+diff --git a/src/mainwindow.cpp b/src/mainwindow.cpp
+index d4e7a68c54..15654eb304 100644
+--- a/src/mainwindow.cpp
++++ b/src/mainwindow.cpp
+@@ -37,6 +37,7 @@ SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
+ #include "layouts/layoutmanagement.h"
+ #include "library/librarywidget.h"
+ #include "render/renderserver.h"
++#include "utils/usagelog.h"
+ 
+ #ifndef NODBUS
+ #include <QDBusConnectionInterface>
+@@ -170,6 +171,21 @@ MainWindow::MainWindow(QWidget *parent)
+     mainDockWindow->setCenterWidgetMargins(QMargins(1, 1, 1, 1));
+ }
+ 
++void MainWindow::triggerAction(const QString &name)
++{
++    if (!qEnvironmentVariableIsSet("KDENLIVE_USAGE_LOG")) {
++        return;
++    }
++    const auto collections = KActionCollection::allCollections();
++    for (KActionCollection *collection : collections) {
++        if (QAction *action = collection->action(name)) {
++            // queued, so that a dialog opened by the action does not hold up the caller
++            QMetaObject::invokeMethod(action, &QAction::trigger, Qt::QueuedConnection);
++            return;
++        }
++    }
++}
++
+ void MainWindow::init()
+ {
+     // Handle communication with the renderer app
+@@ -558,6 +574,28 @@ void MainWindow::init()
+ 
+     // Since not all widgets are added yet, don't use the Save flag now
+     setupGUI(KXmlGuiWindow::ToolBar | KXmlGuiWindow::StatusBar | KXmlGuiWindow::Create);
++    if (qEnvironmentVariableIsSet("KDENLIVE_USAGE_LOG")) {
++        // after start-up has finished, so that all actions exist
++        QTimer::singleShot(0, this, [this]() {
++            const auto collections = KActionCollection::allCollections();
++            for (KActionCollection *collection : collections) {
++                const auto actions = collection->actions();
++                for (QAction *action : actions) {
++                    const QString name = action->objectName();
++                    if (!name.isEmpty() && !action->isSeparator() && !action->menu()) {
++                        usageLog("have", "action", name);
++                        connect(action, &QAction::triggered, this, [name]() { usageLog("used", "action", name); });
++                    }
++                }
++            }
++            for (const auto &effect : EffectsRepository::get()->getNames()) {
++                usageLog("have", "effect", effect.first);
++            }
++            for (const auto &transition : TransitionsRepository::get()->getNames()) {
++                usageLog("have", "composition", transition.first);
++            }
++        });
++    }
+ 
+     // Remove secondary cut shortcut conflicting with extract action
+     QAction *officialCut = actionCollection()->action(KStandardAction::name(KStandardAction::Cut));
+diff --git a/src/mainwindow.h b/src/mainwindow.h
+index 5878a80cdf..e2ed9db190 100644
+--- a/src/mainwindow.h
++++ b/src/mainwindow.h
+@@ -389,6 +389,8 @@ public Q_SLOTS:
+     Q_SCRIPTABLE void addTimelineClip(const QString &url);
+     Q_SCRIPTABLE void addEffect(const QString &effectId);
+     Q_SCRIPTABLE void scriptRender(const QString &url);
++    /** @brief For the GUI tests: trigger an action by name. Does nothing unless KDENLIVE_USAGE_LOG is set. */
++    Q_SCRIPTABLE void triggerAction(const QString &name);
+ #ifndef NODBUS
+     Q_NOREPLY void exitApp();
+ #endif
+diff --git a/src/timeline2/model/timelinemodel.cpp b/src/timeline2/model/timelinemodel.cpp
+index cb3d79c667..33953fd6e7 100644
+--- a/src/timeline2/model/timelinemodel.cpp
++++ b/src/timeline2/model/timelinemodel.cpp
+@@ -22,9 +22,10 @@
+ #include "kdenlivesettings.h"
+ #include "profiles/profilemodel.hpp"
+ #include "snapmodel.hpp"
+-#include "timeline2/view/previewmanager.h"
+ #include "timeline2/view/dialogs/autotrackcreationdialog.h"
++#include "timeline2/view/previewmanager.h"
+ #include "timelinefunctions.hpp"
++#include "utils/usagelog.h"
+ 
+ #include "monitor/monitormanager.h"
+ 
+@@ -5944,6 +5945,7 @@ bool TimelineModel::requestCompositionInsertion(const QString &transitionId, int
+                                                 std::unique_ptr<Mlt::Properties> transProps, int &id, Fun &undo, Fun &redo, bool finalMove,
+                                                 const QString &originalDecimalPoint)
+ {
++    usageLog("used", "composition", transitionId);
+     int compositionId = TimelineModel::getNextId();
+     id = compositionId;
+     Fun local_undo = deregisterComposition_lambda(compositionId);
+diff --git a/src/utils/usagelog.h b/src/utils/usagelog.h
+new file mode 100644
+index 0000000000..e0f63e121b
+--- /dev/null
++++ b/src/utils/usagelog.h
+@@ -0,0 +1,23 @@
++/*
++    SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
++*/
++#pragma once
++
++#include <QFile>
++#include <QMutex>
++#include <QString>
++
++/** For usage coverage: when KDENLIVE_USAGE_LOG names a file, append what exists ("have") and what gets used ("used"). */
++inline void usageLog(const char *event, const char *kind, const QString &name)
++{
++    static const QString path = qEnvironmentVariable("KDENLIVE_USAGE_LOG");
++    if (path.isEmpty()) {
++        return;
++    }
++    static QMutex mutex;
++    QMutexLocker locker(&mutex);
++    QFile file(path);
++    if (file.open(QIODevice::Append)) {
++        file.write(QStringLiteral("%1\t%2\t%3\n").arg(QLatin1String(event), QLatin1String(kind), name).toUtf8());
++    }
++}

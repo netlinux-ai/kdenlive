@@ -52,3 +52,11 @@ On 2026-12-28 KDE's `changespeed` GUI test (`src/kdenlive/appiumtests/`) failed 
 Ubuntu 26.04, with our patched release. It passes on dev, so a missing package or a dependence on dev's
 setup is possible. Run `./ui.sh changespeed` to check on dev; the bare system was made by `test-kdenlive.sh`
 in the `netlinux-ai/nightly-ci` repository.
+
+## Found by the action sweep and filter check (2026-12-28)
+
+| Problem | State |
+|---|---|
+| The `avfilter.waveform` effect followed by an RGB effect such as box blur segfaults Kdenlive. The fault is in FFmpeg 8.0.1: `ffmpeg -f lavfi -i testsrc -vf format=rgba,waveform -f null -` crashes on its own | Worked around in MLT (our patch 0002), test in `test_reported_bugs.py`. Worth reporting to FFmpeg/Ubuntu and MLT |
+| `sox.hilbert`, `sox.loudness`, `sox.vad` abort, and `avfilter.blackdetect_vulkan` segfaults | Left: Kdenlive offers none of them. Anything which writes effects by name, such as an assistant, must keep to Kdenlive's list |
+| `Escape` does not get back to the main window after `add_text_clip`, `load_layout2` or `manage_cache` | Not looked into; may be intended |
