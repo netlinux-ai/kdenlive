@@ -14,19 +14,19 @@ one() { # "suite<TAB>test name as ctest knows it"
   n=${t//[^A-Za-z0-9_.-]/_}; [ "$suite" = kdenlive ] || n=$suite-$n
   d=$LOGS/$n; mkdir -p "$d"/{config,data,cache,run}; chmod 700 "$d/run"
   if [ "$suite" = metadata ]; then
-    "$ROOT/mlt-metadata.sh" "$t" "$d" >"$d/log" 2>&1 || r=$?
+    "$ROOT/mlt-metadata.sh" "$t" "$d" 2>&1 | tee "$d/log" | sed -u "s/^/[$n] /"; r=${PIPESTATUS[0]}
   elif [ "$suite" = check ]; then
-    (cd "$ROOT/src/kdenlive" && python3 validate-xml-files.py --verbose --check-all) >"$d/log" 2>&1 || r=$?
+    (cd "$ROOT/src/kdenlive" && python3 validate-xml-files.py --verbose --check-all) 2>&1 | tee "$d/log" | sed -u "s/^/[$n] /"; r=${PIPESTATUS[0]}
   else
     # ctest supplies the right command and working directory; run-local.sh supplies the environment
     "$ROOT/run-local.sh" --exec env XDG_CONFIG_HOME="$d/config" XDG_DATA_HOME="$d/data" \
       XDG_CACHE_HOME="$d/cache" XDG_RUNTIME_DIR="$d/run" QT_QPA_PLATFORM=offscreen \
       dbus-run-session -- ctest --test-dir "$ROOT/build/$suite-build" -R "^${t//[.+]/.}\$" --no-tests=error \
-      --timeout 400 --output-on-failure >"$d/log" 2>&1 9>&- || r=$?
+      --timeout 400 -V 2>&1 9>&- | tee "$d/log" | sed -u "s/^/[$n] /"; r=${PIPESTATUS[0]}
   fi
   reason=$(awk -F'\t' -v n="$n" '$1==n{print $2}' "$ROOT/known-failures.txt")
   if [ $r = 0 ]; then echo "PASS $n${reason:+ (listed as a known failure: remove it)}"
-  elif [ -n "$reason" ]; then echo "KNOWN $n ($reason)"; else echo "FAIL $n"; fi
+  elif [ -n "$reason" ]; then echo "KNOWN $n ($reason)"; else echo "FAIL $n"; fi | tee -a "$LOGS/results"
 }
 export -f one
 
@@ -35,7 +35,7 @@ export -f one
   printf 'metadata\t%s\n' filters transitions producers links consumers
   for s in mlt kdenlive; do ctest --test-dir "$ROOT/build/$s-build" -N | sed -n "s/^ *Test *#[0-9]*: /$s\t/p"; done | grep -v 'kwalify:runtime:'
 } | grep -E -- "${1:-.}" >"$LOGS/list" || { echo "No tests match" >&2; exit 1; }
-tr '\n' '\0' <"$LOGS/list" | xargs -0 -P "${JOBS:-$(free_cores 6)}" -I{} bash -c 'one "$1"' _ {} >"$LOGS/results"
+tr '\n' '\0' <"$LOGS/list" | xargs -0 -P "${JOBS:-$(free_cores 6)}" -I{} bash -c 'one "$1"' _ {}
 grep -v '^PASS [^ ]*$' "$LOGS/results" || true
 pass=$(grep -c ^PASS "$LOGS/results" || true); known=$(grep -c ^KNOWN "$LOGS/results" || true); total=$(wc -l <"$LOGS/list")
 fail=$((total - pass - known))

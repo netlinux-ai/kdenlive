@@ -30,16 +30,16 @@ save() {
 
 apply() {
   local name=$1 src=$2 base=$3 p
-  git -C "$src" switch -q -c netlinux "$base"
+  git -C "$src" switch -c netlinux "$base"
   # A fresh machine has no git identity, and applying patches makes commits
   git -C "$src" config user.email >/dev/null || { git -C "$src" config user.name build; git -C "$src" config user.email build@localhost; }
   if [ -f "$ROOT/patches/$name/from-upstream.txt" ]; then
-    cut -d' ' -f1 "$ROOT/patches/$name/from-upstream.txt" | xargs git -C "$src" cherry-pick -x >/dev/null
+    cut -d' ' -f1 "$ROOT/patches/$name/from-upstream.txt" | xargs git -C "$src" cherry-pick -x
   fi
   for p in "$ROOT/patches/$name"/*.patch; do
     [ -f "$p" ] || continue
     git -C "$src" apply --index "$p"
-    sed '/^diff --git /,$d' "$p" | git -C "$src" commit -q -F -
+    sed '/^diff --git /,$d' "$p" | git -C "$src" commit -F -
   done
 }
 

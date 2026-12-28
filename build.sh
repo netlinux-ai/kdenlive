@@ -4,7 +4,7 @@
 # and switch branches in src/kdenlive freely; re-running does an incremental build.
 # Nothing is installed system-wide. Optional: JOBS=n
 # UPSTREAM=1 builds the latest upstream code without our patches; nightly.sh does that in a separate copy.
-set -euo pipefail
+set -euxo pipefail
 
 KDENLIVE_VERSION=v26.12.0
 MLT_VERSION=v7.42.0   # Kdenlive 26.12 requires >= 7.42.0
@@ -42,9 +42,9 @@ fi
 
 if [ "${UPSTREAM:-0}" = 1 ]; then
   for r in mlt kdenlive; do
-    git -C "$S/$r" fetch -q --tags origin
-    git -C "$S/$r" checkout -q --detach origin/HEAD
-    git -C "$S/$r" submodule update -q --init --recursive
+    git -C "$S/$r" fetch --tags origin
+    git -C "$S/$r" checkout --detach origin/HEAD
+    git -C "$S/$r" submodule update --init --recursive
   done
 fi
 
@@ -53,15 +53,15 @@ cmake -S "$S/mlt" -B "$B/mlt-build" -GNinja "${CC[@]}" \
   -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_INSTALL_PREFIX="$P" -DCMAKE_INSTALL_RPATH="$RPATH" \
   -DMOD_XINE=OFF -DMOD_RNNOISE=OFF -DMOD_OPENCV=ON -DMOD_GLAXNIMATE_QT6=ON -DCLANG_FORMAT=OFF \
   -DBUILD_TESTING=ON
-nice ninja -C "$B/mlt-build" -j"$JOBS"
-ninja -C "$B/mlt-build" install >/dev/null
+nice ninja -v -C "$B/mlt-build" -j"$JOBS"
+ninja -v -C "$B/mlt-build" install
 
 echo "== Kdenlive $(git -C "$S/kdenlive" describe --tags --always --dirty) (-j$JOBS)"
 cmake -S "$S/kdenlive" -B "$B/kdenlive-build" -GNinja "${CC[@]}" \
   -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_FLAGS_RELWITHDEBINFO="-O2 -g1 -DNDEBUG" \
   -DCMAKE_INSTALL_PREFIX="$P" -DCMAKE_PREFIX_PATH="$P" -DCMAKE_INSTALL_RPATH="$RPATH" \
   -DKDE_INSTALL_USE_QT_SYS_PATHS=OFF -DRELEASE_BUILD=OFF -DBUILD_TESTING=ON
-nice ninja -C "$B/kdenlive-build" -j"$JOBS"
-ninja -C "$B/kdenlive-build" install >/dev/null
+nice ninja -v -C "$B/kdenlive-build" -j"$JOBS"
+ninja -v -C "$B/kdenlive-build" install
 git -C "$S/kdenlive" describe --tags --always --dirty > "$P/BUILD"
 echo "== Done: $(cat "$P/BUILD")"

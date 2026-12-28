@@ -11,8 +11,10 @@ mkdir -p "$ROOT/build/tmp"          # on disk, not /tmp
 T=$(mktemp -d "$ROOT/build/tmp/ui.XXXXXX")   # keep it short: Unix sockets are limited to 107 characters
 mkdir -p "$T"/{run,config,data,cache,state,home,tmp}; chmod 700 "$T" "$T/run"; echo $$ >"$T/pid"
 pids=()
+TAIL=
 cleanup() {
   for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done
+  sleep 1; kill $TAIL 2>/dev/null || true      # after the others, so their last words are copied
   wait 2>/dev/null || true
   [ -L "$ROOT/build/ui-vnc.sock" ] && [ "$(readlink "$ROOT/build/ui-vnc.sock")" = "$T/vnc.sock" ] && rm -f "$ROOT/build/ui-vnc.sock"
   # The desktop portal and gvfs mount themselves inside the runtime directory
@@ -46,6 +48,9 @@ export QT_ACCESSIBILITY=1 QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 LIBGL_ALWAYS_SOFTWA
 . "$ROOT/test-env.sh"
 export UI_OUT=$OUT KDL_KEEP_XDG=1
 openbox >"$OUT/openbox.log" 2>&1 & pids+=($!)
+# Everything the programs write also goes to our own output, so the top-level log has it all
+( cd "$OUT"; touch app.log driver.log; exec tail -n +1 -F app.log driver.log openbox.log xvnc.log ) &
+TAIL=$!
 rc=0
 "$ROOT/run-local.sh" --exec dbus-run-session -- "$@" || rc=$?
 exit $rc
