@@ -65,7 +65,8 @@ in the `netlinux-ai/nightly-ci` repository.
 ## Found by random editing (2026-12-28)
 
 `tests/randomtest.cpp` applies long random sequences of edits and checks that the timeline stays consistent,
-that a refused edit changes nothing, and that undo and redo give back what was there. All fixed by our
+that a refused edit changes nothing, that undo and redo give back what was there, and that the result
+survives saving and reopening. All fixed by our
 patches. None is reported upstream yet.
 
 | Problem in 26.12.0 | Test |
@@ -78,6 +79,14 @@ patches. None is reported upstream yet.
 | Restore audio on a group with a silent clip leaves half the work done, outside the undo history | random |
 | Restore audio on a disabled clip on an audio track makes a pair of two audio clips | random |
 | The debug consistency check reports a mix on the top track as an unknown composition | random |
+| A composition can be given a negative length | random |
 
 Noticed on the way, not changed: extracting a zone on one track can move a grouped clip which lies *before*
 the zone, because the whole group moves together.
+
+Found the same way and left alone:
+
+| Problem | Why left |
+|---|---|
+| A disabled clip accepts an effect of the wrong kind for its track (audio effect on video), which is then not saved | The effect could do nothing there |
+| Where a mix covers the whole of its first clip, the two start on the same frame, and their groups are lost on reopening | The project file names grouped clips by track and position: fixing it changes the file format |

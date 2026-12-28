@@ -1,0 +1,19 @@
+Refuse a composition without a positive length
+
+A script asking for a negative length got a composition that long.
+
+diff --git a/src/timeline2/model/timelinemodel.cpp b/src/timeline2/model/timelinemodel.cpp
+index baec748c3b..88646d1b5d 100644
+--- a/src/timeline2/model/timelinemodel.cpp
++++ b/src/timeline2/model/timelinemodel.cpp
+@@ -5945,6 +5945,10 @@ bool TimelineModel::requestCompositionInsertion(const QString &transitionId, int
+                                                 std::unique_ptr<Mlt::Properties> transProps, int &id, Fun &undo, Fun &redo, bool finalMove,
+                                                 const QString &originalDecimalPoint)
+ {
++    if (length < 1) {
++        id = -1;
++        return false;
++    }
+     usageLog("used", "composition", transitionId);
+     int compositionId = TimelineModel::getNextId();
+     id = compositionId;

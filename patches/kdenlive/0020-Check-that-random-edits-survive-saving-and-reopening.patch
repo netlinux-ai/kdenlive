@@ -1,0 +1,84 @@
+Check that random edits survive saving and reopening
+
+diff --git a/tests/randomtest.cpp b/tests/randomtest.cpp
+index 3111434a1b..e37003e579 100644
+--- a/tests/randomtest.cpp
++++ b/tests/randomtest.cpp
+@@ -11,12 +11,15 @@
+ #include "doc/docundostack.hpp"
+ #include "doc/kdenlivedoc.h"
+ 
++#include <QCoreApplication>
++#include <QUndoGroup>
++
+ using namespace fakeit;
+ 
+ TEST_CASE("Random edits stay consistent and undo exactly", "[Random]")
+ {
+     // the first twenty, and later ones which have found bugs
+-    std::vector<int> seeds{24, 26, 28, 31, 35, 40, 154, 167};
++    std::vector<int> seeds{24, 26, 28, 31, 34, 35, 40, 129, 154, 167, 203, 274};
+     for (int i = 1; i <= 20; ++i) {
+         seeds.push_back(i);
+     }
+@@ -74,6 +77,9 @@ TEST_CASE("Random edits stay consistent and undo exactly", "[Random]")
+                     .arg(timeline->getCompositionPosition(id))
+                     .arg(timeline->getCompositionPlaytime(id));
+             }
++            QStringList effects = timeline->getClipEffectStackModel(id)->effectNames().split(QLatin1Char('/'), Qt::SkipEmptyParts);
++            // A disabled clip takes any effect, but one of the wrong kind for its track does nothing and is not saved
++            effects.removeAll(timeline->isAudioTrack(timeline->getClipTrackId(id)) ? QStringLiteral("Sepia") : QStringLiteral("Volume"));
+             return QStringLiteral("clip track %1 at %2 for %3 from %4 speed %5 state %6 effects %7 mix %8")
+                 .arg(timeline->getTrackPosition(timeline->getClipTrackId(id)))
+                 .arg(timeline->getClipPosition(id))
+@@ -81,7 +87,7 @@ TEST_CASE("Random edits stay consistent and undo exactly", "[Random]")
+                 .arg(timeline->getClipIn(id))
+                 .arg(timeline->getClipSpeed(id))
+                 .arg(int(timeline->getClipState(id).first))
+-                .arg(timeline->getClipEffectStackModel(id)->effectNames())
++                .arg(effects.join(QLatin1Char('/')))
+                 .arg(KdenliveTests::getClipPtr(timeline, id)->getMixDuration());
+         };
+         auto picked = [&](int id) { return describe(id).toStdString(); };
+@@ -321,6 +327,41 @@ TEST_CASE("Random edits stay consistent and undo exactly", "[Random]")
+             REQUIRE(snapshot() == history.at(undoStack->index()));
+         }
+ 
++        // Saved and opened again, the timeline must be the same. Not where a mix covers the whole of its first clip:
++        // the project file names grouped clips by track and position, which cannot tell the two apart
++        std::set<std::pair<int, int>> starts;
++        bool sharedStart = false;
++        for (int id : items(false)) {
++            sharedStart |= !starts.insert({timeline->getClipTrackId(id), timeline->getClipPosition(id)}).second;
++        }
++        if (sharedStart) {
++            timeline.reset();
++            pCore->projectManager()->closeCurrentDocument(false, false);
++            continue;
++        }
++        const std::string saved = snapshot();
++        const QString file = QDir::temp().absoluteFilePath(QStringLiteral("random-%1.kdenlive").arg(QCoreApplication::applicationPid()));
++        REQUIRE(pCore->projectManager()->testSaveFileAs(file));
++        timeline.reset();
++        pCore->projectManager()->closeCurrentDocument(false, false);
++        binModel->clean();
++
++        std::shared_ptr<DocUndoStack> reopenStack = std::make_shared<DocUndoStack>(nullptr);
++        QUndoGroup undoGroup;
++        undoGroup.addStack(reopenStack.get());
++        DocOpenResult result = KdenliveDoc::Open(QUrl::fromLocalFile(file), QDir::temp().path(), &undoGroup, false, nullptr);
++        REQUIRE(result.isSuccessful());
++        std::unique_ptr<KdenliveDoc> reopened = result.getDocument();
++        pCore->projectManager()->testSetDocument(reopened.get());
++        const QUuid uuid = reopened->uuid();
++        KdenliveTests::updateTimeline(false, QString(), QString(), QFileInfo(file).lastModified(), 0);
++        pCore->projectManager()->openTimeline(binModel->getAllSequenceClips().value(uuid), -1, uuid);
++        timeline = reopened->getTimeline(uuid);
++        pCore->projectManager()->testSetActiveTimeline(timeline);
++        INFO("after reopening " << file.toStdString());
++        REQUIRE(snapshot() == saved);
++        QFile::remove(file);
++
+         timeline.reset();
+         pCore->projectManager()->closeCurrentDocument(false, false);
+     }
