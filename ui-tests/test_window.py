@@ -28,7 +28,7 @@ def test_every_menu_opens(app):
 def test_about_shows_version(app):
     app.menu("Help", "About Kdenlive")
     about = app.dialog("About")
-    assert any(re.search(r"\b26\.12\.\d", c.name) for c in about.walk()), "no version in the About dialog"
+    assert any(re.search(r"\b\d\d\.\d\d\.\d+", c.name) for c in about.walk()), "no version in the About dialog"
 
 
 def test_layouts_switch(app):

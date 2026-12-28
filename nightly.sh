@@ -38,11 +38,14 @@ if [ "${1:-upstream}" = upstream ]; then
   mkdir -p "$UP/src"
   rsync -a --delete --exclude=/build --exclude=/src --exclude=/.git "$ROOT/" "$UP/"
   for r in kdenlive mlt; do   # a local clone saves most of the download
-    [ -d "$UP/src/$r" ] && continue
-    url=$(git -C "src/$r" remote get-url origin)
-    git clone -q --no-checkout "src/$r" "$UP/src/$r" && git -C "$UP/src/$r" remote set-url origin "$url"
-    git -C "$UP/src/$r" config --replace-all remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
-    git -C "$UP/src/$r" remote set-head origin -a >/dev/null
+    if [ ! -d "$UP/src/$r" ]; then
+      url=$(git -C "src/$r" remote get-url origin)
+      git clone -q --no-checkout "src/$r" "$UP/src/$r" && git -C "$UP/src/$r" remote set-url origin "$url"
+      git -C "$UP/src/$r" config --replace-all remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
+    fi
+    # Fetch first: the default branch can only be chosen once it is here. --prune drops our local branches.
+    git -C "$UP/src/$r" fetch -q --prune origin && git -C "$UP/src/$r" remote set-head origin -a >/dev/null ||
+      { echo "FAIL: cannot fetch upstream $r"; return 2>/dev/null || exit 1; }
   done
   run "$UP" upstream UPSTREAM=1 || true
 fi

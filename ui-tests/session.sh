@@ -35,7 +35,7 @@ pids+=($!)
 for _ in $(seq 100); do [ -s "$T/display" ] && break; sleep 0.1; done
 [ -s "$T/display" ] || { echo "Xvnc did not start:" >&2; tail -5 "$OUT/xvnc.log" >&2; exit 1; }
 DISPLAY=:$(cat "$T/display"); export DISPLAY
-ln -sfn "$T/vnc.sock" "$ROOT/build/ui-vnc.sock"
+ln -sfn "$T/vnc.sock" "$ROOT/build/ui-vnc.sock" 2>/dev/null || true   # tests starting together race here
 
 unset WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS SESSION_MANAGER XAUTHORITY
 export TMPDIR=$T/tmp
