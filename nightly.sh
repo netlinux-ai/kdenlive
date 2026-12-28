@@ -27,6 +27,7 @@ run() {  # run DIR LABEL [ENV...]
 rc=0
 if [ "${1:-release}" = release ]; then
   run "$ROOT" release || rc=1
+  [ -d src/kdenlive ] || exit 1   # not even the sources: nothing more to try
   git -C src/kdenlive fetch -q --tags origin; git -C src/mlt fetch -q --tags origin
   for r in kdenlive mlt; do
     used=$(sed -n "s/^${r^^}_VERSION=\([^ ]*\).*/\1/p" build.sh)
