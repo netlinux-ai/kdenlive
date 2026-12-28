@@ -45,3 +45,8 @@ reported as KNOWN, and the run points out any that start passing.
 
 Not covered: LV2/LADSPA/VST plugins (left out so results do not depend on the machine), GPU
 rendering and real audio output.
+
+## Code coverage
+`./coverage.sh` on dev measures how much of Kdenlive's C++ the tests run, separately for the unit and GUI tests.
+It builds its own instrumented copy (about 11 GB in `build/coverage`), so the normal build is left alone.
+Reports are in `build/coverage/report`; `functions.txt` lists what never ran. QML and MLT are not measured.

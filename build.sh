@@ -3,6 +3,7 @@
 # Sources are cloned once, given the changes in patches/, and then built exactly as they stand, so edit, commit
 # and switch branches in src/kdenlive freely; re-running does an incremental build.
 # Nothing is installed system-wide. Optional: JOBS=n
+# COVERAGE=1 instruments Kdenlive for gcov; coverage.sh does that in a tree of its own.
 # UPSTREAM=1 builds the latest upstream code without our patches; nightly.sh does that in a separate copy.
 set -euxo pipefail
 
@@ -10,7 +11,7 @@ KDENLIVE_VERSION=v26.12.0
 MLT_VERSION=v7.42.0   # Kdenlive 26.12 requires >= 7.42.0
 
 ROOT=$(cd "$(dirname "$0")" && pwd)
-S=$ROOT/src
+S=$(realpath -m "$ROOT/src")   # coverage.sh links src/ to the main tree's
 B=$ROOT/build
 P=$B/prefix
 RPATH=$P/lib/x86_64-linux-gnu:$P/lib
@@ -56,9 +57,16 @@ cmake -S "$S/mlt" -B "$B/mlt-build" -GNinja "${CC[@]}" \
 nice ninja -v -C "$B/mlt-build" -j"$JOBS"
 ninja -v -C "$B/mlt-build" install
 
+# Same build type either way, so assertions and behaviour match; only optimisation and instrumentation differ
+OPT="-O2 -g1 -DNDEBUG"; COV=()
+if [ "${COVERAGE:-0}" = 1 ]; then
+  OPT="-O0 -g1 -DNDEBUG --coverage -fprofile-update=atomic"
+  COV=(-DCMAKE_EXE_LINKER_FLAGS=--coverage -DCMAKE_SHARED_LINKER_FLAGS=--coverage -DCMAKE_MODULE_LINKER_FLAGS=--coverage)
+fi
+
 echo "== Kdenlive $(git -C "$S/kdenlive" describe --tags --always --dirty) (-j$JOBS)"
 cmake -S "$S/kdenlive" -B "$B/kdenlive-build" -GNinja "${CC[@]}" \
-  -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_FLAGS_RELWITHDEBINFO="-O2 -g1 -DNDEBUG" \
+  -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_FLAGS_RELWITHDEBINFO="$OPT" "${COV[@]}" \
   -DCMAKE_INSTALL_PREFIX="$P" -DCMAKE_PREFIX_PATH="$P" -DCMAKE_INSTALL_RPATH="$RPATH" \
   -DKDE_INSTALL_USE_QT_SYS_PATHS=OFF -DRELEASE_BUILD=OFF -DBUILD_TESTING=ON
 nice ninja -v -C "$B/kdenlive-build" -j"$JOBS"
