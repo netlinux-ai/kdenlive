@@ -61,3 +61,23 @@ in the `netlinux-ai/nightly-ci` repository.
 | `sox.hilbert`, `sox.loudness`, `sox.vad` abort, and `avfilter.blackdetect_vulkan` segfaults | Left: Kdenlive offers none of them. Anything which writes effects by name, such as an assistant, must keep to Kdenlive's list |
 | `Escape` does not get back to the main window after `add_text_clip`, `load_layout2` or `manage_cache` | Not looked into; may be intended |
 | Adding a preset effect such as "Secondary color correction" took two undos, the first doing nothing | Fixed (our patch), test in `editingtest.cpp`. Still in upstream on 2026-12-28: worth reporting |
+
+## Found by random editing (2026-12-28)
+
+`tests/randomtest.cpp` applies long random sequences of edits and checks that the timeline stays consistent,
+that a refused edit changes nothing, and that undo and redo give back what was there. All fixed by our
+patches. None is reported upstream yet.
+
+| Problem in 26.12.0 | Test |
+|---|---|
+| Slip a clip, then move it: the slip is silently lost, and undo does not bring it back | `editingtest.cpp` |
+| Copy and paste of mixed clips: undoing the paste leaves the mix behind for clips which are gone | random |
+| Changing the speed of a clip which has a mix leaves the mix past the end of the clip | `editingtest.cpp` |
+| Undoing a speed change can leave a clip a frame shorter than it was | random |
+| Extract a zone when a grouped clip has no room to move back: undo then corrupts the timeline and can crash | `editingtest.cpp` |
+| Restore audio on a group with a silent clip leaves half the work done, outside the undo history | random |
+| Restore audio on a disabled clip on an audio track makes a pair of two audio clips | random |
+| The debug consistency check reports a mix on the top track as an unknown composition | random |
+
+Noticed on the way, not changed: extracting a zone on one track can move a grouped clip which lies *before*
+the zone, because the whole group moves together.

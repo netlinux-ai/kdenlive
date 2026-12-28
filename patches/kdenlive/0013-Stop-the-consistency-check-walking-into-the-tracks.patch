@@ -1,0 +1,33 @@
+Stop the consistency check walking into the tracks
+
+It reported a mix on the top track as an unknown composition.
+
+diff --git a/src/timeline2/model/timelinemodel.cpp b/src/timeline2/model/timelinemodel.cpp
+index 33953fd6e7..75c222d6d8 100644
+--- a/src/timeline2/model/timelinemodel.cpp
++++ b/src/timeline2/model/timelinemodel.cpp
+@@ -6610,9 +6610,10 @@ bool TimelineModel::checkConsistency(const std::vector<int> &guideSnaps)
+     field->block();
+ 
+     mlt_service nextservice = mlt_service_get_producer(field->get_service());
+-    mlt_service_type mlt_type = mlt_service_identify(nextservice);
+-    while (nextservice != nullptr) {
+-        if (mlt_type == mlt_service_transition_type) {
++    // Only the transitions and filters of the main field: past them lie the tracks, whose mix transitions are not compositions
++    while (nextservice != nullptr &&
++           (mlt_service_identify(nextservice) == mlt_service_transition_type || mlt_service_identify(nextservice) == mlt_service_filter_type)) {
++        if (mlt_service_identify(nextservice) == mlt_service_transition_type) {
+             auto tr = mlt_transition(nextservice);
+             if (mlt_properties_get_int(MLT_TRANSITION_PROPERTIES(tr), "internal_added") > 0) {
+                 // Skip track compositing
+@@ -6649,10 +6650,6 @@ bool TimelineModel::checkConsistency(const std::vector<int> &guideSnaps)
+             remaining_compo.erase(foundId);
+         }
+         nextservice = mlt_service_producer(nextservice);
+-        if (nextservice == nullptr) {
+-            break;
+-        }
+-        mlt_type = mlt_service_identify(nextservice);
+     }
+     field->unblock();
+ 

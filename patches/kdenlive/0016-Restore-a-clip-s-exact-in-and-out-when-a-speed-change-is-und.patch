@@ -1,0 +1,33 @@
+Restore a clip's exact in and out when a speed change is undone
+
+Mapping them back through the speed could lose a frame.
+
+diff --git a/src/timeline2/model/clipmodel.cpp b/src/timeline2/model/clipmodel.cpp
+index c7a5d5023e..61f6e9249f 100644
+--- a/src/timeline2/model/clipmodel.cpp
++++ b/src/timeline2/model/clipmodel.cpp
+@@ -1088,16 +1088,14 @@ bool ClipModel::useTimewarpProducer(double speed, bool pitchCompensate, bool cha
+     int audioStream = getIntProperty(QStringLiteral("audio_index"));
+     auto operation = useTimewarpProducer_lambda(speed, audioStream, pitchCompensate);
+     auto reverse = useTimewarpProducer_lambda(previousSpeed, audioStream, hasPitch);
+-    if (revertSpeed || (changeDuration && oldOut >= newDuration)) {
+-        // in that case, we are going to shrink the clip when changing the producer. We must undo that when reloading the old producer
+-        reverse = [reverse, oldIn, oldOut, this]() {
+-            bool res = reverse();
+-            if (res) {
+-                setInOut(oldIn, oldOut);
+-            }
+-            return res;
+-        };
+-    }
++    // Reloading the old producer maps in and out back through the speed, which may shrink the clip or be a frame off by rounding
++    reverse = [reverse, oldIn, oldOut, this]() {
++        bool res = reverse();
++        if (res) {
++            setInOut(oldIn, oldOut);
++        }
++        return res;
++    };
+     if (revertSpeed) {
+         int in = qMax(0, int(qRound64(double(m_producer->get_length() - oldOut - 1) * speedRatio)));
+         int out = in + newDuration;

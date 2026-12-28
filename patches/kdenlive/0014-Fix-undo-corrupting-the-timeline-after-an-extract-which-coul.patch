@@ -1,0 +1,20 @@
+Fix undo corrupting the timeline after an extract which could not close the gap
+
+removeSpace undid everything its caller had collected, then left it to be undone
+again by the undo stack.
+
+diff --git a/src/timeline2/model/timelinefunctions.cpp b/src/timeline2/model/timelinefunctions.cpp
+index be3ec61c28..f56dda9777 100644
+--- a/src/timeline2/model/timelinefunctions.cpp
++++ b/src/timeline2/model/timelinefunctions.cpp
+@@ -1103,7 +1103,10 @@ bool TimelineFunctions::removeSpace(const std::shared_ptr<TimelineItemModel> &ti
+     }
+     timeline->requestClearSelection();
+     if (!result) {
++        // This takes back everything the caller has collected so far, which must then not be taken back a second time
+         undo();
++        undo = []() { return true; };
++        redo = []() { return true; };
+     }
+     return result;
+ }

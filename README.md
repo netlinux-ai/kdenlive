@@ -22,6 +22,11 @@ Edit Kdenlive itself in `src/kdenlive` on dev (branch `netlinux`), commit there,
 and commit `patches/` here. `src/` and `build/` are not tracked; a fresh `src/` is rebuilt from `patches/`.
 [BUGS.md](BUGS.md) lists the reported problems being worked through.
 
+The unit tests include a random editing test (`tests/randomtest.cpp`, added by our patches): long sequences
+of edits which must leave the timeline consistent and undo exactly. To try other sequences, run the binary
+with `KDENLIVE_RANDOM_SEEDS=first:count`, e.g. through `./run-local.sh --exec`. It prints the seed and the
+steps which led to a failure; add `KDENLIVE_RANDOM_TRACE=1` to see the timeline before and after each step.
+
 ## GUI tests
 
 Each test gets its own Xvnc screen, window manager, D-Bus and throwaway profile (`ui-tests/session.sh`),

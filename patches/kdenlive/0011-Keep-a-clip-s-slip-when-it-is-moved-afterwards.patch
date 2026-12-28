@@ -1,0 +1,75 @@
+Keep a clip's slip when it is moved afterwards
+
+Slipping changed the clip's in and out but not the track's playlist entry, which
+is put back on the clip when it leaves the track, so the next move undid the
+slip for good.
+
+diff --git a/src/timeline2/model/clipmodel.cpp b/src/timeline2/model/clipmodel.cpp
+index 3001c98c72..c7a5d5023e 100644
+--- a/src/timeline2/model/clipmodel.cpp
++++ b/src/timeline2/model/clipmodel.cpp
+@@ -1262,6 +1262,17 @@ int ClipModel::getMixCutPosition() const
+ void ClipModel::setInOut(int in, int out)
+ {
+     MoveableItem::setInOut(in, out);
++    // The track's playlist entry keeps its own in and out, which are put back on the clip when it leaves the track
++    if (m_currentTrackId > -1) {
++        if (auto ptr = m_parent.lock()) {
++            Mlt::Playlist &playlist = ptr->getTrackById(m_currentTrackId)->m_playlists[m_subPlaylistIndex];
++            const int index = playlist.get_clip_index_at(m_position);
++            // only if the entry already is as long, so that nothing else on the track moves
++            if (!playlist.is_blank(index) && playlist.clip_start(index) == m_position && playlist.clip_length(index) == out - in + 1) {
++                playlist.resize_clip(index, in, out);
++            }
++        }
++    }
+     m_clipMarkerModel->updateSnapModelInOut({in, out, qMax(0, m_mixDuration - m_mixCutPos)});
+ }
+ 
+diff --git a/tests/editingtest.cpp b/tests/editingtest.cpp
+index 1d86a79d21..ff4bb7c74e 100644
+--- a/tests/editingtest.cpp
++++ b/tests/editingtest.cpp
+@@ -196,3 +196,42 @@ TEST_CASE("Every composition and track effect can be added and undone", "[Editin
+     timeline.reset();
+     pCore->projectManager()->closeCurrentDocument(false, false);
+ }
++
++TEST_CASE("A slipped clip keeps its in point when moved", "[Editing]")
++{
++    auto binModel = pCore->projectItemModel();
++    binModel->clean();
++    std::shared_ptr<DocUndoStack> undoStack = std::make_shared<DocUndoStack>(nullptr);
++    KdenliveDoc document(undoStack, {2, 2});
++    pCore->projectManager()->testSetDocument(&document);
++    KdenliveTests::updateTimeline(false, QString(), QString(), QDateTime::currentDateTime(), 0);
++    auto timeline = document.getTimeline(document.uuid());
++    pCore->projectManager()->testSetActiveTimeline(timeline);
++    const QString binId = KdenliveTests::createProducerWithSound(pCore->getProjectProfile(), binModel, 100);
++    QMap<int, QString> audioInfo;
++    audioInfo.insert(1, QStringLiteral("stream1"));
++    KdenliveTests::setAudioTargets(timeline, audioInfo);
++    const int track = timeline->getTrackIndexFromPosition(2);
++    KdenliveTests::setVideoTargets(timeline, track);
++
++    int id = -1;
++    REQUIRE(timeline->requestClipInsertion(binId, track, 10, id, true, true, false));
++    REQUIRE(timeline->requestItemResize(id, 80, true) == 80);
++    REQUIRE(timeline->requestClipSlip(id, -15) == -15);
++    REQUIRE(timeline->getClipIn(id) == 15);
++
++    REQUIRE(timeline->requestClipMove(id, track, 200));
++    REQUIRE(timeline->getClipIn(id) == 15);
++    undoStack->undo();
++    REQUIRE(timeline->getClipPosition(id) == 10);
++    REQUIRE(timeline->getClipIn(id) == 15);
++    // and the slip itself can still be taken back
++    undoStack->undo();
++    REQUIRE(timeline->getClipIn(id) == 0);
++    REQUIRE(timeline->requestClipMove(id, track, 200));
++    REQUIRE(timeline->getClipIn(id) == 0);
++    REQUIRE(timeline->checkConsistency(timeline->getGuideModel()->getSnapPoints()));
++
++    timeline.reset();
++    pCore->projectManager()->closeCurrentDocument(false, false);
++}

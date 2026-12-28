@@ -1,0 +1,433 @@
+Test random editing and the faults it found
+
+diff --git a/tests/CMakeLists.txt b/tests/CMakeLists.txt
+index 39b3a067b9..601cb36095 100644
+--- a/tests/CMakeLists.txt
++++ b/tests/CMakeLists.txt
+@@ -17,6 +17,7 @@ set(KdenliveTest_SOURCES
+     dataqueuetest.cpp
+     documenttest.cpp
+     editingtest.cpp
++    randomtest.cpp
+     effectstest.cpp
+     effectsgrouptest.cpp
+     ffttoolstest.cpp
+diff --git a/tests/editingtest.cpp b/tests/editingtest.cpp
+index ff4bb7c74e..ceea901e04 100644
+--- a/tests/editingtest.cpp
++++ b/tests/editingtest.cpp
+@@ -235,3 +235,81 @@ TEST_CASE("A slipped clip keeps its in point when moved", "[Editing]")
+     timeline.reset();
+     pCore->projectManager()->closeCurrentDocument(false, false);
+ }
++
++TEST_CASE("Changing the speed of a mixed clip removes the mix", "[Editing]")
++{
++    auto binModel = pCore->projectItemModel();
++    binModel->clean();
++    std::shared_ptr<DocUndoStack> undoStack = std::make_shared<DocUndoStack>(nullptr);
++    KdenliveDoc document(undoStack, {2, 2});
++    pCore->projectManager()->testSetDocument(&document);
++    KdenliveTests::updateTimeline(false, QString(), QString(), QDateTime::currentDateTime(), 0);
++    auto timeline = document.getTimeline(document.uuid());
++    pCore->projectManager()->testSetActiveTimeline(timeline);
++    const QString binId = KdenliveTests::createProducerWithSound(pCore->getProjectProfile(), binModel, 200);
++    QMap<int, QString> audioInfo;
++    audioInfo.insert(1, QStringLiteral("stream1"));
++    KdenliveTests::setAudioTargets(timeline, audioInfo);
++    const int track = timeline->getTrackIndexFromPosition(2);
++    KdenliveTests::setVideoTargets(timeline, track);
++
++    // two parts of one clip, end to end, with a mix between them
++    int first = -1;
++    REQUIRE(timeline->requestClipInsertion(binId, track, 0, first, true, true, false));
++    REQUIRE(TimelineFunctions::requestClipCut(timeline, first, 100));
++    const int second = timeline->getClipByPosition(track, 100);
++    REQUIRE(timeline->mixClip(second));
++    REQUIRE((KdenliveTests::getClipPtr(timeline, second)->getMixDuration() > 0));
++
++    auto check = [&](int clip) {
++        REQUIRE(timeline->requestClipTimeWarp(clip, 400, false, true));
++        REQUIRE(timeline->checkConsistency(timeline->getGuideModel()->getSnapPoints()));
++        REQUIRE_FALSE((KdenliveTests::getClipPtr(timeline, second)->getMixDuration() > 0));
++        undoStack->undo();
++        REQUIRE(timeline->checkConsistency(timeline->getGuideModel()->getSnapPoints()));
++        REQUIRE((KdenliveTests::getClipPtr(timeline, second)->getMixDuration() > 0));
++    };
++    check(first);
++    check(second);
++
++    timeline.reset();
++    pCore->projectManager()->closeCurrentDocument(false, false);
++}
++
++TEST_CASE("Undoing an extract whose gap could not be closed", "[Editing]")
++{
++    auto binModel = pCore->projectItemModel();
++    binModel->clean();
++    std::shared_ptr<DocUndoStack> undoStack = std::make_shared<DocUndoStack>(nullptr);
++    KdenliveDoc document(undoStack, {2, 2});
++    pCore->projectManager()->testSetDocument(&document);
++    KdenliveTests::updateTimeline(false, QString(), QString(), QDateTime::currentDateTime(), 0);
++    auto timeline = document.getTimeline(document.uuid());
++    pCore->projectManager()->testSetActiveTimeline(timeline);
++    const QString red = KdenliveTests::createProducer(pCore->getProjectProfile(), "red", binModel, 50, false);
++    const int v1 = timeline->getTrackIndexFromPosition(2);
++    const int v2 = timeline->getTrackIndexFromPosition(3);
++
++    // the clip to be extracted, and a group which cannot move back because of the clip before it
++    int extracted = -1;
++    int blocker = -1;
++    int grouped = -1;
++    int partner = -1;
++    REQUIRE(timeline->requestClipInsertion(red, v1, 300, extracted));
++    REQUIRE(timeline->requestClipInsertion(red, v1, 50, blocker));
++    REQUIRE(timeline->requestClipInsertion(red, v1, 100, grouped));
++    REQUIRE(timeline->requestClipInsertion(red, v2, 500, partner));
++    REQUIRE(timeline->requestClipsGroup({grouped, partner}) > -1);
++
++    TimelineFunctions::extractZone(timeline, {v1}, QPoint(300, 360), false);
++    REQUIRE(timeline->checkConsistency(timeline->getGuideModel()->getSnapPoints()));
++    undoStack->undo();
++    REQUIRE(timeline->checkConsistency(timeline->getGuideModel()->getSnapPoints()));
++    REQUIRE(timeline->getClipPosition(extracted) == 300);
++    REQUIRE(timeline->getClipPosition(grouped) == 100);
++    REQUIRE(timeline->getClipPosition(partner) == 500);
++    REQUIRE(timeline->getClipsCount() == 4);
++
++    timeline.reset();
++    pCore->projectManager()->closeCurrentDocument(false, false);
++}
+diff --git a/tests/randomtest.cpp b/tests/randomtest.cpp
+new file mode 100644
+index 0000000000..3111434a1b
+--- /dev/null
++++ b/tests/randomtest.cpp
+@@ -0,0 +1,327 @@
++/*
++    SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
++*/
++// Long runs of random edits, the kind a careless script or assistant might ask for. Whatever is asked,
++// the model must stay consistent, a refused edit must change nothing, and undo and redo must give back
++// exactly what was there. KDENLIVE_RANDOM_SEEDS=first:count runs other or more sequences.
++#include "catch.hpp"
++#include "test_utils.hpp"
++// test specific headers
++#include "core.h"
++#include "doc/docundostack.hpp"
++#include "doc/kdenlivedoc.h"
++
++using namespace fakeit;
++
++TEST_CASE("Random edits stay consistent and undo exactly", "[Random]")
++{
++    // the first twenty, and later ones which have found bugs
++    std::vector<int> seeds{24, 26, 28, 31, 35, 40, 154, 167};
++    for (int i = 1; i <= 20; ++i) {
++        seeds.push_back(i);
++    }
++    const QStringList wanted = qEnvironmentVariable("KDENLIVE_RANDOM_SEEDS").split(QLatin1Char(':'), Qt::SkipEmptyParts);
++    if (wanted.size() == 2) {
++        seeds.clear();
++        for (int i = 0; i < wanted.at(1).toInt(); ++i) {
++            seeds.push_back(wanted.at(0).toInt() + i);
++        }
++    }
++
++    for (const int seed : seeds) {
++        auto binModel = pCore->projectItemModel();
++        binModel->clean();
++        std::shared_ptr<DocUndoStack> undoStack = std::make_shared<DocUndoStack>(nullptr);
++        KdenliveDoc document(undoStack, {2, 2});
++        pCore->projectManager()->testSetDocument(&document);
++        QDateTime documentDate = QDateTime::currentDateTime();
++        KdenliveTests::updateTimeline(false, QString(), QString(), documentDate, 0);
++        auto timeline = document.getTimeline(document.uuid());
++        pCore->projectManager()->testSetActiveTimeline(timeline);
++
++        const QString sound = KdenliveTests::createProducerWithSound(pCore->getProjectProfile(), binModel, 100);
++        const QString red = KdenliveTests::createProducer(pCore->getProjectProfile(), "red", binModel, 50, false);
++        QMap<int, QString> audioInfo;
++        audioInfo.insert(1, QStringLiteral("stream1"));
++        KdenliveTests::setAudioTargets(timeline, audioInfo);
++        KdenliveTests::setVideoTargets(timeline, timeline->getTrackIndexFromPosition(2));
++
++        std::mt19937 generator(static_cast<unsigned>(seed));
++        auto number = [&](int low, int high) { return std::uniform_int_distribution<int>(low, high)(generator); };
++        auto track = [&]() { return timeline->getTrackIndexFromPosition(number(0, timeline->getTracksCount() - 1)); };
++
++        for (int i = 0; i < 4; ++i) {
++            int id;
++            timeline->requestClipInsertion(i % 2 ? red : sound, timeline->getTrackIndexFromPosition(2 + i % 2), i * 120, id);
++        }
++
++        auto items = [&](bool compositions) {
++            std::vector<int> ids;
++            for (int i = 0; i < timeline->getTracksCount(); ++i) {
++                for (int id : timeline->getItemsInRange(timeline->getTrackIndexFromPosition(i), 0, -1, compositions)) {
++                    if (compositions ? timeline->isComposition(id) : timeline->isClip(id)) {
++                        ids.push_back(id);
++                    }
++                }
++            }
++            std::sort(ids.begin(), ids.end());
++            return ids;
++        };
++        auto describe = [&](int id) {
++            if (timeline->isComposition(id)) {
++                return QStringLiteral("composition track %1 at %2 for %3")
++                    .arg(timeline->getTrackPosition(timeline->getCompositionTrackId(id)))
++                    .arg(timeline->getCompositionPosition(id))
++                    .arg(timeline->getCompositionPlaytime(id));
++            }
++            return QStringLiteral("clip track %1 at %2 for %3 from %4 speed %5 state %6 effects %7 mix %8")
++                .arg(timeline->getTrackPosition(timeline->getClipTrackId(id)))
++                .arg(timeline->getClipPosition(id))
++                .arg(timeline->getClipPlaytime(id))
++                .arg(timeline->getClipIn(id))
++                .arg(timeline->getClipSpeed(id))
++                .arg(int(timeline->getClipState(id).first))
++                .arg(timeline->getClipEffectStackModel(id)->effectNames())
++                .arg(KdenliveTests::getClipPtr(timeline, id)->getMixDuration());
++        };
++        auto picked = [&](int id) { return describe(id).toStdString(); };
++        auto snapshot = [&]() {
++            REQUIRE(timeline->checkConsistency(timeline->getGuideModel()->getSnapPoints()));
++            QStringList lines;
++            std::vector<int> all = items(false);
++            const std::vector<int> compositions = items(true);
++            all.insert(all.end(), compositions.begin(), compositions.end());
++            for (int id : all) {
++                QStringList group;
++                for (int other : timeline->getGroupElements(id)) {
++                    if (other != id && (timeline->isClip(other) || timeline->isComposition(other))) {
++                        group << describe(other);
++                    }
++                }
++                group.sort();
++                lines << describe(id) + QStringLiteral(" grouped with [%1]").arg(group.join(QLatin1String("; ")));
++            }
++            for (int i = 0; i < timeline->getTracksCount(); ++i) {
++                lines << QStringLiteral("track %1 effects %2")
++                             .arg(i)
++                             .arg(timeline->getTrackEffectStackModel(timeline->getTrackIndexFromPosition(i))->effectNames());
++            }
++            lines << QStringLiteral("guides %1").arg(timeline->getGuideModel()->rowCount());
++            lines.sort();
++            return lines.join(QLatin1Char('\n')).toStdString();
++        };
++
++        // what the timeline looked like at each place in the undo history
++        const int start = undoStack->index();
++        std::map<int, std::string> history{{start, snapshot()}};
++        QStringList log;
++
++        for (int step = 0; step < 150; ++step) {
++            const std::vector<int> clips = items(false);
++            const std::vector<int> compositions = items(true);
++            const bool trace = qEnvironmentVariableIsSet("KDENLIVE_RANDOM_TRACE");
++            if (trace) {
++                std::cout << "--- before:\n" << history.at(undoStack->index()) << std::endl;
++            }
++            auto clip = [&]() {
++                const int id = clips[size_t(number(0, int(clips.size()) - 1))];
++                if (trace) {
++                    std::cout << "picked " << picked(id) << std::endl;
++                }
++                return id;
++            };
++            auto composition = [&]() { return compositions[size_t(number(0, int(compositions.size()) - 1))]; };
++            const int position = number(-20, 700);
++            const int size = number(-5, 250);
++            const bool flag = number(0, 1) == 1;
++            const int index = undoStack->index();
++            const std::string before = history.at(index);
++            QString name;
++            // for operations which only hand back their undo and redo
++            Fun undo = []() { return true; };
++            Fun redo = []() { return true; };
++            auto keep = [&](bool done) {
++                if (done) {
++                    pCore->pushUndo(undo, redo, name);
++                }
++            };
++            const int operation = clips.empty() ? 0 : number(0, 24);
++            // logged before running, so that a crash shows what caused it
++            log << QStringLiteral("step %1 operation %2 position %3 size %4 flag %5").arg(step).arg(operation).arg(position).arg(size).arg(flag);
++            if (qEnvironmentVariableIsSet("KDENLIVE_RANDOM_TRACE")) {
++                std::cout << "seed " << seed << " " << log.constLast().toStdString() << std::endl;
++            }
++            switch (operation) {
++            case 0: {
++                name = QStringLiteral("insert");
++                int id;
++                timeline->requestClipInsertion(flag ? sound : red, track(), position, id);
++                break;
++            }
++            case 1:
++                name = QStringLiteral("move");
++                timeline->requestClipMove(clip(), track(), position);
++                break;
++            case 2:
++                name = QStringLiteral("cut");
++                TimelineFunctions::requestClipCut(timeline, clip(), position);
++                break;
++            case 3:
++                name = QStringLiteral("cut all");
++                TimelineFunctions::requestClipCutAll(timeline, position);
++                break;
++            case 4:
++                name = QStringLiteral("delete");
++                timeline->requestItemDeletion(clip());
++                break;
++            case 5:
++                name = QStringLiteral("resize");
++                timeline->requestItemResize(clip(), size, flag);
++                break;
++            case 6:
++                name = QStringLiteral("speed");
++                timeline->requestClipTimeWarp(clip(), number(0, 1) ? number(25, 400) : -100, flag, true);
++                break;
++            case 7: {
++                name = QStringLiteral("group");
++                const int one = clip();
++                const int two = clip();
++                timeline->requestClipsGroup({one, two});
++                break;
++            }
++            case 8:
++                name = QStringLiteral("ungroup");
++                timeline->requestClipUngroup(clip());
++                break;
++            case 9:
++                name = QStringLiteral("mix");
++                timeline->mixClip(clip());
++                break;
++            case 10: {
++                name = QStringLiteral("add composition");
++                int id;
++                timeline->requestCompositionInsertion(QStringLiteral("luma"), track(), position, size, nullptr, id);
++                break;
++            }
++            case 11:
++                name = QStringLiteral("move composition");
++                if (!compositions.empty()) {
++                    const int id = composition();
++                    timeline->requestCompositionMove(id, track(), position);
++                }
++                break;
++            case 12:
++                name = QStringLiteral("resize or delete composition");
++                if (!compositions.empty()) {
++                    if (flag) {
++                        timeline->requestItemResize(composition(), size, number(0, 1) == 1);
++                    } else {
++                        timeline->requestItemDeletion(composition());
++                    }
++                }
++                break;
++            case 13:
++                name = QStringLiteral("clip effect");
++                timeline->addClipEffect(clip(), flag ? QStringLiteral("sepia") : QStringLiteral("volume"));
++                break;
++            case 14:
++                name = QStringLiteral("track effect");
++                timeline->addTrackEffect(track(), flag ? QStringLiteral("sepia") : QStringLiteral("volume"));
++                break;
++            case 15: {
++                name = QStringLiteral("lift or extract");
++                const int one = track();
++                const int two = track();
++                TimelineFunctions::extractZone(timeline, one == two ? QVector<int>{one} : QVector<int>{one, two}, QPoint(position, position + size), flag);
++                break;
++            }
++            case 16:
++                name = QStringLiteral("insert space");
++                keep(TimelineFunctions::requestInsertSpace(timeline, QPoint(position, position + size), undo, redo));
++                break;
++            case 17:
++                name = QStringLiteral("remove space");
++                keep(TimelineFunctions::removeSpace(timeline, QPoint(position, position + size), undo, redo, {}, false));
++                break;
++            case 18: {
++                name = QStringLiteral("copy and paste");
++                const QString copied = TimelineFunctions::copyClips(timeline, {clip()});
++                TimelineFunctions::pasteClips(timeline, copied, track(), position);
++                break;
++            }
++            case 19:
++                name = QStringLiteral("delete all after");
++                TimelineFunctions::requestDeleteAllClipsFrom(timeline, track(), position);
++                break;
++            case 20:
++                name = QStringLiteral("enable or disable");
++                TimelineFunctions::setClipsEnabled(timeline, {clip()}, flag);
++                break;
++            case 21:
++                name = QStringLiteral("split audio");
++                TimelineFunctions::requestSplitAudio(timeline, clip(), {timeline->getTrackIndexFromPosition(0), timeline->getTrackIndexFromPosition(1)});
++                break;
++            case 22: {
++                name = QStringLiteral("slip");
++                const int id = clip();
++                timeline->requestClipSlip(id, number(-60, 60));
++                break;
++            }
++            case 23:
++                name = QStringLiteral("delete blank");
++                TimelineFunctions::requestDeleteBlankAt(timeline, track(), position, flag);
++                break;
++            default: {
++                // several steps back and forward in the middle of the work
++                name = QStringLiteral("undo and redo");
++                const int back = number(1, 10);
++                for (int i = 0; i < back && undoStack->index() > start; ++i) {
++                    undoStack->undo();
++                }
++                break;
++            }
++            }
++            log.last() += QStringLiteral(" (%1)").arg(name);
++            INFO("seed " << seed << "\n" << log.join(QLatin1Char('\n')).toStdString());
++            const std::string after = snapshot();
++            if (trace) {
++                std::cout << "--- after:\n" << after << "\n--- end" << std::endl;
++            }
++            const int now = undoStack->index();
++            if (now == index) {
++                // refused, or nothing to do
++                REQUIRE(after == before);
++            } else if (now > index) {
++                REQUIRE(now == index + 1);
++                history[now] = after;
++                // straight back and forth, so that a wrong undo is pinned on its operation
++                undoStack->undo();
++                REQUIRE(snapshot() == before);
++                undoStack->redo();
++                REQUIRE(snapshot() == after);
++            } else {
++                REQUIRE(after == history.at(now));
++                if (flag) {
++                    while (undoStack->index() < index) {
++                        undoStack->redo();
++                        REQUIRE(snapshot() == history.at(undoStack->index()));
++                    }
++                }
++            }
++        }
++
++        INFO("seed " << seed << "\n" << log.join(QLatin1Char('\n')).toStdString());
++        const int end = undoStack->index();
++        while (undoStack->index() > start) {
++            undoStack->undo();
++            REQUIRE(snapshot() == history.at(undoStack->index()));
++        }
++        while (undoStack->index() < end) {
++            undoStack->redo();
++            REQUIRE(snapshot() == history.at(undoStack->index()));
++        }
++
++        timeline.reset();
++        pCore->projectManager()->closeCurrentDocument(false, false);
++    }
++}

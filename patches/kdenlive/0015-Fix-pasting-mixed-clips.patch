@@ -1,0 +1,73 @@
+Fix pasting mixed clips
+
+Undoing the paste left the mix behind for clips which were gone, and a clip
+copied without its mix partner could be pasted on top of another one.
+
+diff --git a/src/timeline2/model/timelinefunctions.cpp b/src/timeline2/model/timelinefunctions.cpp
+index f56dda9777..6bf0f93fbf 100644
+--- a/src/timeline2/model/timelinefunctions.cpp
++++ b/src/timeline2/model/timelinefunctions.cpp
+@@ -2634,6 +2634,21 @@ bool TimelineFunctions::pasteTimelineClips(const std::shared_ptr<TimelineItemMod
+     std::unordered_set<int> pastedItems;
+ 
+     QDomElement documentMixes = copiedItems.createElement(QStringLiteral("mixes"));
++    std::unordered_set<int> copiedClipIds;
++    for (int i = 0; i < clips.count(); i++) {
++        copiedClipIds.insert(clips.at(i).toElement().attribute(QStringLiteral("id")).toInt());
++    }
++    std::unordered_set<int> mixedClips;
++    const QDomNodeList copiedMixes = copiedItems.elementsByTagName(QStringLiteral("mix"));
++    for (int i = 0; i < copiedMixes.count(); i++) {
++        const QDomElement mix = copiedMixes.at(i).toElement();
++        const int first = mix.attribute(QStringLiteral("firstClip")).toInt();
++        const int second = mix.attribute(QStringLiteral("secondClip")).toInt();
++        if (copiedClipIds.count(first) > 0 && copiedClipIds.count(second) > 0) {
++            mixedClips.insert(first);
++            mixedClips.insert(second);
++        }
++    }
+     for (int i = 0; i < clips.count(); i++) {
+         QDomElement prod = clips.at(i).toElement();
+         QString originalId = prod.attribute(QStringLiteral("binid"));
+@@ -2733,7 +2748,8 @@ bool TimelineFunctions::pasteTimelineClips(const std::shared_ptr<TimelineItemMod
+         timeline->m_allClips[newId]->setInOut(in, out);
+         int targetId = prod.attribute(QStringLiteral("id")).toInt();
+         int targetPlaylist = prod.attribute(QStringLiteral("playlist")).toInt();
+-        if (targetPlaylist > 0) {
++        // the second playlist is only for mixes: a clip whose partner was not copied goes to the first
++        if (targetPlaylist > 0 && mixedClips.count(targetId) > 0) {
+             timeline->m_allClips[newId]->setSubPlaylistIndex(targetPlaylist, curTrackId);
+         }
+         pastedItems.insert(newId);
+@@ -2756,6 +2772,11 @@ bool TimelineFunctions::pasteTimelineClips(const std::shared_ptr<TimelineItemMod
+             }
+             // TODO manage mixes
+         }
++        // Insertion only looks for room in the clip's own playlist, so make sure nothing else is there in the other
++        const int length = timeline->m_allClips[newId]->getPlaytime();
++        for (int other : timeline->getTrackById(curTrackId)->getClipsInRange(position + pos, position + pos + length)) {
++            res = res && pastedItems.count(other) > 0;
++        }
+         res = res && timeline->getTrackById(curTrackId)->requestClipInsertion(newId, position + pos, true, true, timeline_undo, timeline_redo);
+         // paste effects
+         if (!res) {
+@@ -2799,7 +2820,18 @@ bool TimelineFunctions::pasteTimelineClips(const std::shared_ptr<TimelineItemMod
+             if (tracks.first == tracks.second) {
+                 tracks = {0, 1};
+             }
+-            timeline->getTrackById_const(mix.attribute(QLatin1String("tid")).toInt())->createMix(mixData, mixParams, tracks, true);
++            const int mixTrack = mix.attribute(QLatin1String("tid")).toInt();
++            Fun mix_redo = [timeline, mixTrack, mixData, mixParams, tracks]() {
++                return timeline->getTrackById_const(mixTrack)->createMix(mixData, mixParams, tracks, true);
++            };
++            // Undone before the pasted clips are deleted, or the track would keep a mix between clips which are gone
++            Fun mix_undo = [timeline, mixTrack, mixData]() {
++                timeline->getTrackById_const(mixTrack)->removeMix(mixData);
++                return true;
++            };
++            if (mix_redo()) {
++                UPDATE_UNDO_REDO_NOLOCK(mix_redo, mix_undo, timeline_undo, timeline_redo);
++            }
+         }
+     }
+     // Compositions

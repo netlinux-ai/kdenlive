@@ -1,0 +1,31 @@
+Remove the mixes of a clip whose speed change alters its length
+
+The mix was left pointing past the end of the clip.
+
+diff --git a/src/timeline2/model/timelinemodel.cpp b/src/timeline2/model/timelinemodel.cpp
+index 75c222d6d8..baec748c3b 100644
+--- a/src/timeline2/model/timelinemodel.cpp
++++ b/src/timeline2/model/timelinemodel.cpp
+@@ -6995,10 +6995,21 @@ bool TimelineModel::requestClipTimeWarp(int clipId, double speed, bool pitchComp
+     QWriteLocker locker(&m_lock);
+     Fun local_undo = []() { return true; };
+     Fun local_redo = []() { return true; };
+-    int oldPos = getClipPosition(clipId);
+     // in order to make the producer change effective, we need to unplant / replant the clip in its track
+     bool success = true;
+     int trackId = getClipTrackId(clipId);
++    // A mix cannot survive its clip changing length, so remove it as a move which breaks it does
++    if (trackId != -1 && changeDuration && !qFuzzyCompare(std::abs(speed), std::abs(m_allClips[clipId]->getSpeed()))) {
++        const std::pair<MixInfo, MixInfo> mixData = getTrackById_const(trackId)->getMixInfo(clipId);
++        if (mixData.first.firstClipId > -1) {
++            success = removeMixWithUndo(clipId, local_undo, local_redo);
++        }
++        if (success && mixData.second.secondClipId > -1) {
++            success = removeMixWithUndo(mixData.second.secondClipId, local_undo, local_redo);
++        }
++    }
++    // after removing mixes, which changes where the clip starts
++    const int oldPos = getClipPosition(clipId);
+     if (trackId != -1) {
+         success = success && getTrackById(trackId)->requestClipDeletion(clipId, true, true, local_undo, local_redo, false, false);
+     }

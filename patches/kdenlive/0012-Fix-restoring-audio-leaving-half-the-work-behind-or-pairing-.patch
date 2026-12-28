@@ -1,0 +1,25 @@
+Fix restoring audio leaving half the work behind or pairing two audio clips
+
+A group with a clip without audio stopped the operation without undoing what was
+already done. A disabled clip on an audio track was split into two audio clips.
+
+diff --git a/src/timeline2/model/timelinefunctions.cpp b/src/timeline2/model/timelinefunctions.cpp
+index a5c58ec40c..be3ec61c28 100644
+--- a/src/timeline2/model/timelinefunctions.cpp
++++ b/src/timeline2/model/timelinefunctions.cpp
+@@ -1285,9 +1285,14 @@ bool TimelineFunctions::requestSplitAudio(const std::shared_ptr<TimelineItemMode
+     // Now clear selection so we don't mess with groups
+     timeline->requestClearSelection(false, undo, redo);
+     for (int cid : clips) {
+-        if (!timeline->getClipPtr(cid)->canBeAudio() || timeline->getClipPtr(cid)->clipState() == PlaylistState::AudioOnly) {
++        // a disabled clip on an audio track is not AudioOnly, but has nothing to split off either
++        if (!timeline->getClipPtr(cid)->canBeAudio() || timeline->getClipPtr(cid)->clipState() == PlaylistState::AudioOnly ||
++            timeline->getTrackById_const(timeline->getClipTrackId(cid))->isAudioTrack()) {
+             // clip without audio or audio only, skip
+             pCore->displayMessage(i18n("One or more clips do not have audio, or are already audio"), ErrorMessage);
++            // clips of the group handled before this one must not stay split
++            bool undone = undo();
++            Q_ASSERT(undone);
+             return false;
+         }
+         int position = timeline->getClipPosition(cid);
