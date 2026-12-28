@@ -3,7 +3,7 @@ Usage logging and an action hook for the GUI tests
 Both do nothing unless KDENLIVE_USAGE_LOG is set.
 
 diff --git a/src/effects/effectstack/model/effectstackmodel.cpp b/src/effects/effectstack/model/effectstackmodel.cpp
-index 920f087a89..7221874521 100644
+index 920f087a89..fdc44c5706 100644
 --- a/src/effects/effectstack/model/effectstackmodel.cpp
 +++ b/src/effects/effectstack/model/effectstackmodel.cpp
 @@ -13,6 +13,7 @@
@@ -14,14 +14,14 @@ index 920f087a89..7221874521 100644
  #include <profiles/profilemodel.hpp>
  #include <stack>
  #include <utility>
-@@ -726,6 +727,7 @@ std::pair<bool, bool> EffectStackModel::appendEffectWithUndo(const QString &effe
+@@ -737,6 +738,7 @@ bool EffectStackModel::appendEffect(const QString &effectId, bool makeCurrent, s
  
- bool EffectStackModel::appendEffect(const QString &effectId, bool makeCurrent, stringMap params)
+ std::pair<bool, bool> EffectStackModel::doAppendEffect(const QString &effectId, bool makeCurrent, stringMap params, Fun &undo, Fun &redo)
  {
 +    usageLog("used", "effect", effectId);
-     Fun undo = []() { return true; };
-     Fun redo = []() { return true; };
-     bool result = doAppendEffect(effectId, makeCurrent, params, undo, redo).first;
+     QWriteLocker locker(&m_lock);
+     if ((m_ownerId.type == KdenliveObjectType::TimelineClip || m_ownerId.type == KdenliveObjectType::TimelineTrack) && pCore->window() &&
+         pCore->window()->effectIsMasterOnly(effectId)) {
 diff --git a/src/mainwindow.cpp b/src/mainwindow.cpp
 index d4e7a68c54..15654eb304 100644
 --- a/src/mainwindow.cpp
