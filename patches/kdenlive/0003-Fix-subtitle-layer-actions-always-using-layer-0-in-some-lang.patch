@@ -1,0 +1,67 @@
+Fix subtitle layer actions always using layer 0 in some languages
+
+The layer number was read back out of the translated label by splitting it at
+spaces. Where the translation has no space before the number, as in Spanish
+("Capa S1"), that always gave 0. Use the position in the list instead.
+
+BUG: 508165
+
+diff --git a/src/dialogs/managesubtitles.cpp b/src/dialogs/managesubtitles.cpp
+index 16b23375ae..1033a66b79 100644
+--- a/src/dialogs/managesubtitles.cpp
++++ b/src/dialogs/managesubtitles.cpp
+@@ -68,7 +68,8 @@ ManageSubtitles::ManageSubtitles(std::shared_ptr<SubtitleModel> model, TimelineC
+ 
+     connect(dropFilter, &SideBarDropFilter::drop, this, [&](QObject *obj, QDropEvent *event) {
+         if (obj->parent() == eventFileSideBar) {
+-            if (!eventList->currentItem()->text(0).contains(i18n("Layer"))) {
++            if (!eventList->currentItem() || eventList->currentItem()->parent() != nullptr) {
++                // Only layers can be copied or moved
+                 return;
+             }
+             int ix = event->position().y() / eventFileSideBar->sizeHintForRow(0);
+@@ -101,7 +102,7 @@ ManageSubtitles::ManageSubtitles(std::shared_ptr<SubtitleModel> model, TimelineC
+                 }
+                 if (ok) {
+                     // events
+-                    int layer = eventList->currentItem()->text(0).section(" ", 1, 1).toInt();
++                    int layer = eventList->indexOfTopLevelItem(eventList->currentItem());
+                     QList<std::pair<std::pair<int, GenTime>, SubtitleEvent>> events;
+                     for (auto &event : m_model->getAllSubtitles()) {
+                         if (event.first.first == layer) {
+@@ -254,7 +255,7 @@ ManageSubtitles::ManageSubtitles(std::shared_ptr<SubtitleModel> model, TimelineC
+             return;
+         }
+ 
+-        int layer = current->text(0).section(" ", 1, 1).toInt();
++        int layer = eventList->indexOfTopLevelItem(current);
+         QMenu *menu = new QMenu(this);
+         for (const auto &style : m_model->getAllSubtitleStyles(false)) {
+             menu->addAction(style.first);
+@@ -442,7 +443,7 @@ void ManageSubtitles::parseEventList()
+ 
+     // add subtitle events
+     for (const auto &sub : allSubs) {
+-        int count = eventList->topLevelItem(sub.first.first)->text(1).section(" ", 1, 1).toInt() + 1;
++        int count = eventList->topLevelItem(sub.first.first)->childCount() + 1;
+         eventList->topLevelItem(sub.first.first)->setText(1, "with " + QString::number(count) + (count == 1 ? i18n(" event") : i18n(" events")));
+         auto *item = new QTreeWidgetItem(eventList->topLevelItem(sub.first.first),
+                                          {sub.first.second.toString(), sub.second.endTime().toString(), sub.second.styleName(), sub.second.text()});
+@@ -650,7 +651,7 @@ void ManageSubtitles::duplicateLayer()
+     while (current->parent() != nullptr) {
+         current = current->parent();
+     }
+-    m_model->requestCreateLayer(current->text(0).section(" ", 1, 1).toInt());
++    m_model->requestCreateLayer(eventList->indexOfTopLevelItem(current));
+     parseEventList();
+     eventList->setCurrentItem(eventList->topLevelItem(eventList->topLevelItemCount() - 1));
+ }
+@@ -744,7 +745,7 @@ void ManageSubtitles::deleteLayer()
+         return;
+     }
+     // Layer
+-    int layer = currentItem->text(0).section(" ", 1, 1).toInt();
++    int layer = eventList->indexOfTopLevelItem(currentItem);
+     if (currentItem->childCount() > 0 &&
+         KMessageBox::warningContinueCancel(this, i18n("This will delete all events in layer <b>%1</b>.", layer)) != KMessageBox::Continue) {
+         return;

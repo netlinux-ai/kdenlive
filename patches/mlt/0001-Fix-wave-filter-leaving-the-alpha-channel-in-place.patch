@@ -1,0 +1,62 @@
+Fix wave filter leaving the alpha channel in place
+
+Only the picture was distorted, so a clip with transparency kept its old
+outline and showed black where the picture had moved away. Distort the alpha
+plane in the same way.
+
+https://bugs.kde.org/show_bug.cgi?id=512264
+
+diff --git a/src/modules/kdenlive/filter_wave.c b/src/modules/kdenlive/filter_wave.c
+index af0bcb2a..b90ebb23 100644
+--- a/src/modules/kdenlive/filter_wave.c
++++ b/src/modules/kdenlive/filter_wave.c
+@@ -54,8 +54,18 @@ typedef struct
+     int factor;
+     int deformX;
+     int deformY;
++    uint8_t *alpha_src;
++    uint8_t *alpha_dst;
+ } slice_desc;
+ 
++// same wrapping as getPoint, for a plane with one byte per pixel
++static uint8_t getAlpha(uint8_t *src, int w, int h, int x, int y)
++{
++    x = ((x % w) + w) % w;
++    y = ((y % h) + h) % h;
++    return src[x + y * w];
++}
++
+ // the main meat of the algorithm lies here
+ static int do_wave_slice_proc(int id, int index, int jobs, void *data)
+ {
+@@ -86,6 +96,17 @@ static int do_wave_slice_proc(int id, int index, int jobs, void *data)
+                 *dst++ = getPoint(d->src, w, d->src_h, (x + decalX), (y + decalY), z);
+         }
+     }
++    if (d->alpha_src) {
++        // One chroma pair spans two pixels, so the picture moves by twice decalX pixels
++        uint8_t *alpha = d->alpha_dst + slice_line_start * d->src_w;
++        for (y = slice_line_start; y < slice_line_end; y++) {
++            decalX = d->deformX ? sin(pulsation * y + phase) * amplitude : 0;
++            for (x = 0; x < d->src_w; x++) {
++                decalY = d->deformY ? sin(pulsation * (x / 2) * 2 + phase) * amplitude : 0;
++                *alpha++ = getAlpha(d->alpha_src, d->src_w, d->src_h, x + decalX * 2, y + decalY);
++            }
++        }
++    }
+     return 0;
+ }
+ 
+@@ -142,7 +163,12 @@ static int filter_get_image(mlt_frame frame,
+             desc.factor = MAX(factor, 1);
+             desc.deformX = deformX;
+             desc.deformY = deformY;
++            int alpha_size = *width * *height;
++            desc.alpha_src = mlt_frame_get_alpha(frame);
++            desc.alpha_dst = desc.alpha_src ? mlt_pool_alloc(alpha_size) : NULL;
+             mlt_slices_run_normal(0, do_wave_slice_proc, &desc);
++            if (desc.alpha_dst)
++                mlt_frame_set_alpha(frame, desc.alpha_dst, alpha_size, mlt_pool_release);
+             *image = dst;
+             mlt_frame_set_image(frame, *image, image_size, mlt_pool_release);
+         }

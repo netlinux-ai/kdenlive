@@ -12,6 +12,7 @@ gi.require_version("Atspi", "2.0")
 from gi.repository import Atspi, GLib  # noqa: E402
 
 OUT = Path(os.environ.get("UI_OUT", "."))
+PREFIX = Path(__file__).resolve().parent.parent / "build/prefix"
 SHOWING, SENSITIVE = Atspi.StateType.SHOWING, Atspi.StateType.SENSITIVE
 Atspi.set_timeout(5000, 15000)
 
@@ -103,11 +104,11 @@ class Control:
 
 
 class Kdenlive:
-    def __init__(self, *args):
+    def __init__(self, *args, env=None):
         self.log_path = OUT / "app.log"
         self.log = open(self.log_path, "a")
         self.proc = subprocess.Popen(["kdenlive", "--no-welcome", *map(str, args)],
-                                     stdout=self.log, stderr=subprocess.STDOUT)
+                                     stdout=self.log, stderr=subprocess.STDOUT, env={**os.environ, **(env or {})})
         wait_for(self._app, 60, "Kdenlive to appear")
         self.window = wait_for(self._main_window, 60, "the main window")
         wid = wait_for(lambda: subprocess.run(
@@ -258,6 +259,14 @@ class Kdenlive:
         self.fill_file_dialog(dialog, path)
         wait_for(lambda: Path(path).name in self.bin_items(), 30, f"{Path(path).name} in the bin")
 
+    def open_bin_folder(self, name):
+        """Click the arrow in front of the folder. (Double-clicking a folder offers to import into it.)"""
+        x, y, w, h = self.window.find(name, "table cell").box
+        xdo("mousemove", x - 8, y + h // 2)
+        time.sleep(0.1)
+        xdo("click", 1)
+        time.sleep(0.5)
+
     def insert_in_timeline(self):
         """Insert the clip selected in the bin at the playhead."""
         self.focus()
@@ -284,6 +293,19 @@ class Kdenlive:
 
     def tab(self, name):
         self.window.find(name, "page tab").click()
+
+    def add_effect(self, name, nth=0):
+        """Add the effect with this name to the selection. Some names exist twice (video and audio): nth picks one."""
+        self.tab("Effects")
+        search = wait_for(lambda: [c for c in self.window.find_all(role="text") if "ffect" in c.id], 10, "effect search")[0]
+        search.click()
+        self.key("ctrl+a")
+        self.type(name)
+        time.sleep(1)  # the list filters while typing
+        wanted = re.compile("^" + re.escape(name), re.I)
+        wait_for(lambda: len(self.window.find_all(wanted, "table cell")) > nth, 15, f"{name} in the effects list")
+        self.window.find_all(wanted, "table cell")[nth].click(double=True)
+        time.sleep(1)
 
     def quit(self):
         """Leave the way a user does. (A killed Kdenlive offers to reset its settings on the next start.)"""
@@ -318,3 +340,7 @@ class Project:
 
     def effects(self):
         return [self.prop(f, "kdenlive_id") for e in self.timeline_clips() for f in e.findall("filter")]
+
+    def all_effects(self):
+        """Effects anywhere in the file, including those on sequences, tracks and bin clips."""
+        return [i for i in (self.prop(f, "kdenlive_id") for f in self.root.iter("filter")) if i]

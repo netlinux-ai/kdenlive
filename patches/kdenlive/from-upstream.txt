@@ -1,0 +1,18 @@
+5bd32799e7db38e40271f313523c8b0ab2964cfa Fix crash when activating video track with no video tracks
+50b06aaee0a981c3422ea36f318e5379b338b6d6 Fix crash when 'Identify Gaps -> Selected Tracks' on subtitle track
+30107946f0581bed8488223494edb7554bc1f073 Fix crash when typing scroll or banner subtitle effect names
+016a3ad6dd47ba49d219f160c0f2e75b3be851f3 Fix cursos disappears if right-clicking while dragging an effect param
+556515edf3fabf57e7d4c292228454f8749b161d Fix startup crash with global menu enabled
+5139037009c7c14bea21ef135abd81830ee61970 Fix crash when deleting composition in Insert mode
+b6067df7ca3333acfd8bc5d134925acdd4214a76 Fix selection incorrectly stuck on undo group extraction
+1cbb00a21a1edd8954261a6ea6890e365ef402a9 Fix crash clicking in subtitle track before switching sequence, improve subtitles error handling BUG: 528478 FIXED-IN: 26.12.1
+748363efe68f4f89654d2957b121ea85cc83ffc0 Fix concurrency issue causing crash on clip cut BUG: 530523 FIXED-IN: 26.12.1
+b8dc097c74ad855cf7d4a178bdca15b892c26aec Fix crash when saving timeline selection containing subtitles to library
+3b872390eaee0a6c5132dad197ca3828637e57ea Fix crash deleting bin clip when mask manager is active
+75188a507c065761f9b2355d61ba09aa3ccab3d9 Fix crash recovery looking for clips in the autosave folder
+1e0ecbf89a70791fa2e0119e572566d354457900 Fix keyframeable bin clip effects not correctly propagated in timeline Related to #2270
+407084d96acbf916e5f88ac80b7b263f121cc055 Fix crash when triggering Collapse/Expand All Items in Effect/Composition Stack
+8de647807e3f4bb38036ef770d08e9cdda11e2de Fix crash when saving effect stack with only hidden built-in effect
+862784267de989ba763260924bb81646759125d6 Fix recovery when a timeline drag starts on the wrong item
+79f8277af56f69923f22a8cc839a48bb63d248d3 Ensure backup / recovery files use the correct project folder Related to !1277
+42d8b540bea9edbe9984cdce5260b55a3c70a017 Fix automated backups saving the incorrect subtitle state

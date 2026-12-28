@@ -1,8 +1,9 @@
 #!/bin/bash
 # Build MLT + Kdenlive from ./src into ./build/prefix. Normally run on the dev server.
-# Sources are cloned once and then built exactly as they stand, so edit, commit
+# Sources are cloned once, given the changes in patches/, and then built exactly as they stand, so edit, commit
 # and switch branches in src/kdenlive freely; re-running does an incremental build.
 # Nothing is installed system-wide. Optional: JOBS=n
+# UPSTREAM=1 builds the latest upstream code without our patches; nightly.sh does that in a separate copy.
 set -euo pipefail
 
 KDENLIVE_VERSION=v26.12.0
@@ -13,7 +14,8 @@ S=$ROOT/src
 B=$ROOT/build
 P=$B/prefix
 RPATH=$P/lib/x86_64-linux-gnu:$P/lib
-mkdir -p "$S" "$B"
+mkdir -p "$S" "$B/tmp"
+export TMPDIR=$B/tmp
 exec 9>"$B/.lock"; flock -n 9 || { echo "Another build or test run is active" >&2; exit 1; }
 
 # One job per 1.3 GB of available memory, leaving a core free
@@ -28,13 +30,22 @@ if [ ! -d "$S/mlt" ]; then
   rm -rf "$S/mlt.partial"
   git clone --branch "$MLT_VERSION" --recurse-submodules --shallow-submodules \
     https://github.com/mltframework/mlt.git "$S/mlt.partial"
+  "$ROOT/patches.sh" apply mlt "$S/mlt.partial" "$MLT_VERSION"
   mv "$S/mlt.partial" "$S/mlt"
 fi
 if [ ! -d "$S/kdenlive" ]; then
   rm -rf "$S/kdenlive.partial"
   git clone https://invent.kde.org/multimedia/kdenlive.git "$S/kdenlive.partial"
-  git -C "$S/kdenlive.partial" switch -c netlinux "$KDENLIVE_VERSION"
+  "$ROOT/patches.sh" apply kdenlive "$S/kdenlive.partial" "$KDENLIVE_VERSION"
   mv "$S/kdenlive.partial" "$S/kdenlive"
+fi
+
+if [ "${UPSTREAM:-0}" = 1 ]; then
+  for r in mlt kdenlive; do
+    git -C "$S/$r" fetch -q --tags origin
+    git -C "$S/$r" checkout -q --detach origin/HEAD
+    git -C "$S/$r" submodule update -q --init --recursive
+  done
 fi
 
 echo "== MLT $(git -C "$S/mlt" describe --tags --always --dirty) (-j$JOBS)"

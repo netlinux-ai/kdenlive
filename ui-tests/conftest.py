@@ -11,8 +11,8 @@ def launch():
     """Start Kdenlive (more than once if wanted); everything is closed at the end of the test."""
     apps = []
 
-    def start(*args):
-        apps.append(kdl.Kdenlive(*args))
+    def start(*args, env=None):
+        apps.append(kdl.Kdenlive(*args, env=env))
         return apps[-1]
 
     yield start

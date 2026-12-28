@@ -1,0 +1,24 @@
+Translate the whole event count in Manage Subtitles
+
+diff --git a/src/dialogs/managesubtitles.cpp b/src/dialogs/managesubtitles.cpp
+index 1033a66b79..c6f47288ce 100644
+--- a/src/dialogs/managesubtitles.cpp
++++ b/src/dialogs/managesubtitles.cpp
+@@ -444,7 +444,7 @@ void ManageSubtitles::parseEventList()
+     // add subtitle events
+     for (const auto &sub : allSubs) {
+         int count = eventList->topLevelItem(sub.first.first)->childCount() + 1;
+-        eventList->topLevelItem(sub.first.first)->setText(1, "with " + QString::number(count) + (count == 1 ? i18n(" event") : i18n(" events")));
++        eventList->topLevelItem(sub.first.first)->setText(1, i18n("with ") + QString::number(count) + (count == 1 ? i18n(" event") : i18n(" events")));
+         auto *item = new QTreeWidgetItem(eventList->topLevelItem(sub.first.first),
+                                          {sub.first.second.toString(), sub.second.endTime().toString(), sub.second.styleName(), sub.second.text()});
+         int sid = m_model->getIdForStartPos(sub.first.first, sub.first.second);
+@@ -733,7 +733,7 @@ void ManageSubtitles::deleteEvent()
+         QTreeWidgetItem *parent = currentItem->parent();
+         delete currentItem;
+         int count = parent->childCount();
+-        parent->setText(1, "with " + QString::number(count) + (count == 1 ? i18n(" event") : i18n(" events")));
++        parent->setText(1, i18n("with ") + QString::number(count) + (count == 1 ? i18n(" event") : i18n(" events")));
+     }
+ }
+ 

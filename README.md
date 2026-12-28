@@ -12,11 +12,15 @@ path is compiled into the build.
 | dev | `./test-all.sh` | Everything below |
 | dev | `./test.sh [regex]` | Kdenlive's unit tests, MLT's tests, XML and metadata validators |
 | dev | `./ui.sh [regex]` | GUI tests: KDE's two and ours |
+| dev | `./nightly.sh [release\|upstream]` | Build and test our release, then the latest upstream code without our patches |
+| dev | `./patches.sh save` | Copy the commits on `src/*` into `patches/` |
 
 First time on a new server: `sudo apt install --no-install-recommends $(cat build-deps.txt)` and
 `sudo locale-gen de_DE.UTF-8` (one MLT test needs it).
 
-Edit Kdenlive itself in `src/kdenlive` on dev (branch `netlinux`). `src/` and `build/` are not tracked here.
+Edit Kdenlive itself in `src/kdenlive` on dev (branch `netlinux`), commit there, then run `./patches.sh save`
+and commit `patches/` here. `src/` and `build/` are not tracked; a fresh `src/` is rebuilt from `patches/`.
+[BUGS.md](BUGS.md) lists the reported problems being worked through.
 
 ## GUI tests
 

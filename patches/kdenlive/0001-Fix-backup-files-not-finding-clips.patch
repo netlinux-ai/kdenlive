@@ -1,0 +1,94 @@
+Fix backup files not finding clips
+
+(cherry picked from commit bacd741706345ee1b6332bf69c05cfd72c5ee94c)
+
+Original author: Jean-Baptiste Mardelle
+
+diff --git a/src/doc/kdenlivedoc.cpp b/src/doc/kdenlivedoc.cpp
+index c2aba79151..5bd2c60173 100644
+--- a/src/doc/kdenlivedoc.cpp
++++ b/src/doc/kdenlivedoc.cpp
+@@ -166,6 +166,7 @@ DocOpenResult KdenliveDoc::Open(const QUrl &url, const QString &projectFolder, Q
+     }
+ 
+     qCDebug(KDENLIVE_LOG) << "// opening file " << url.toLocalFile();
++    qDebug() << "// opening file " << url.toLocalFile() << ", REAL PROJECT URL: " << projectUrl;
+ 
+     QFile file(url.toLocalFile());
+     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+diff --git a/src/project/projectmanager.cpp b/src/project/projectmanager.cpp
+index 1dc0b637eb..7e8e14ca24 100644
+--- a/src/project/projectmanager.cpp
++++ b/src/project/projectmanager.cpp
+@@ -918,7 +918,7 @@ void ProjectManager::finalizeDocumentOpening(KdenliveDoc *document)
+     Q_EMIT pCore->closeSplash();
+ }
+ 
+-void ProjectManager::doOpenFile(const QUrl &url, KAutoSaveFile *stale, bool isBackup)
++void ProjectManager::doOpenFile(const QUrl &url, KAutoSaveFile *stale, const QUrl &backupSource)
+ {
+     Q_ASSERT(m_project == nullptr);
+     m_fileRevert->setEnabled(true);
+@@ -933,13 +933,19 @@ void ProjectManager::doOpenFile(const QUrl &url, KAutoSaveFile *stale, bool isBa
+     if (pCore->closing) {
+         return;
+     }
++    QUrl sourceUrl;
++    if (stale) {
++        sourceUrl = url;
++    } else if (backupSource.isValid()) {
++        sourceUrl = backupSource;
++    }
+ 
+-    DocOpenResult openResult = KdenliveDoc::Open(stale ? QUrl::fromLocalFile(stale->fileName()) : url, QString(), pCore->window()->m_commandStack, false,
+-                                                 pCore->window(), stale ? url : QUrl());
++    DocOpenResult openResult =
++        KdenliveDoc::Open(stale ? QUrl::fromLocalFile(stale->fileName()) : url, QString(), pCore->window()->m_commandStack, false, pCore->window(), sourceUrl);
+ 
+     KdenliveDoc *doc = nullptr;
+     if (!openResult.isSuccessful() && !openResult.isAborted()) {
+-        if (!isBackup) {
++        if (!backupSource.isValid()) {
+             KMessageBox::ButtonCode answer = KMessageBox::warningTwoActionsCancel(
+                 pCore->window(), i18n("Cannot open the project file. Error:\n%1\nDo you want to open a backup file?", openResult.getError()),
+                 i18n("Error opening file"), KGuiItem(i18n("Open Backup")), KGuiItem(i18n("Recover")));
+@@ -1004,7 +1010,7 @@ void ProjectManager::doOpenFile(const QUrl &url, KAutoSaveFile *stale, bool isBa
+         doc->setModified(!loadingFailed);
+         stale->setParent(doc);
+     }
+-    if (isBackup) {
++    if (backupSource.isValid()) {
+         // Copy subtitle files if any
+         // Get timestamp
+         QFileInfo info(url.toLocalFile());
+@@ -1047,7 +1053,7 @@ void ProjectManager::doOpenFile(const QUrl &url, KAutoSaveFile *stale, bool isBa
+ 
+     // Set default target tracks to upper audio / lower video tracks
+     m_project = doc;
+-    if (!isBackup) {
++    if (!backupSource.isValid()) {
+         // For backups the doc url is the backup file, not the project: slotOpenBackup() handles the lock
+         updateProjectLock();
+     }
+@@ -1339,7 +1345,7 @@ bool ProjectManager::slotOpenBackup(const QUrl &url)
+             m_projectLock = std::move(keptLock);
+             m_lockedProjectPath = keptPath;
+         }
+-        doOpenFile(QUrl::fromLocalFile(requestedBackup), nullptr, true);
++        doOpenFile(QUrl::fromLocalFile(requestedBackup), nullptr, projectFile);
+         if (m_project) {
+             if (!m_project->url().isEmpty()) {
+                 // Only update if restore succeeded
+diff --git a/src/project/projectmanager.h b/src/project/projectmanager.h
+index 95cb702f52..39f03aaaee 100644
+--- a/src/project/projectmanager.h
++++ b/src/project/projectmanager.h
+@@ -61,7 +61,7 @@ public:
+     /** @brief Store command line args for later opening. */
+     void init(const QUrl &projectUrl, const QStringList &clipList);
+ 
+-    void doOpenFile(const QUrl &url, KAutoSaveFile *stale, bool isBackup = false);
++    void doOpenFile(const QUrl &url, KAutoSaveFile *stale, const QUrl &backupSource = QUrl());
+     void doOpenFileHeadless(const QUrl &url);
+     KRecentFilesAction *recentFilesAction();
+     void prepareSave();

@@ -1,0 +1,21 @@
+Fix duplicated sequence getting every master effect twice
+
+The producer of a duplicated sequence already holds its effects, and
+requestAddBinClip() imports them, so do not copy them from the source again.
+
+BUG: 522551
+
+diff --git a/src/bin/bin.cpp b/src/bin/bin.cpp
+index 524c856b3a..152f6c14cf 100644
+--- a/src/bin/bin.cpp
++++ b/src/bin/bin.cpp
+@@ -3100,7 +3100,8 @@ void Bin::slotDuplicateClip()
+                 auto sourceClip = m_itemModel->getClipByBinID(sourceId);
+                 auto newClip = m_itemModel->getClipByBinID(binId);
+ 
+-                if (sourceClip && newClip) {
++                // The producer of a duplicated sequence already carries its effects
++                if (sourceClip && newClip && newClip->clipType() != ClipType::Timeline) {
+                     newClip->getEffectStack()->importEffects(sourceClip->getEffectStack(), PlaylistState::Disabled);
+                 }
+ 

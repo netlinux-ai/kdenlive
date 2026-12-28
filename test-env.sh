@@ -16,3 +16,5 @@ wait_for_memory() { # GB: hold back while other work needs the memory (dev has n
   echo "Gave up waiting for memory" >&2; return 1
 }
 export -f wait_for_memory
+# Temporary files go on disk beside the build, not in /tmp
+export TMPDIR=$ROOT/build/tmp; mkdir -p "$TMPDIR"

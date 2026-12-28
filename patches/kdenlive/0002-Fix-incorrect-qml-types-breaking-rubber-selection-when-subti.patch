@@ -1,0 +1,77 @@
+Fix incorrect qml types breaking rubber selection when subtitle track is shown
+BUG: 530598
+FIXED-IN: 26.12.1
+
+(cherry picked from commit 5c0a426c224a0a3c4b48a82eb035b725d6e54094)
+
+Original author: Jean-Baptiste Mardelle
+
+diff --git a/src/timeline2/view/qml/Timeline.qml b/src/timeline2/view/qml/Timeline.qml
+index 387ac29a24..0f51886769 100644
+--- a/src/timeline2/view/qml/Timeline.qml
++++ b/src/timeline2/view/qml/Timeline.qml
+@@ -703,7 +703,7 @@ function getTrackColor(audio, header) {
+         function moveDrop(offset, voffset)
+         {
+             if (root.clipBeingDroppedId >= 0) {
+-                const track = Logic.getTrackIdFromPos(drag.y + voffset + scrollView.contentY - subtitleTrack.height)
++                let track = Logic.getTrackIdFromPos(drag.y + voffset + scrollView.contentY - subtitleTrack.height)
+                 if (track !== -1) {
+                     const frame = Math.floor((drag.x + scrollView.contentX + offset) / root.timeScale)
+                     if (root.controller.isAudioTrack(track) != compoArea.isAudioDrag) {
+@@ -1476,11 +1476,11 @@ function getTrackColor(audio, header) {
+                                     // Activate spacer on subtitle track only
+                                     root.spacerTrack = -2
+                                 } else {
+-                                    let track = tracksRepeater.itemAt(Logic.getTrackIndexFromPos(y - subtitleTrack.height)) as Track
++                                    const track = tracksRepeater.itemAt(Logic.getTrackIndexFromPos(y - subtitleTrack.height)) as Track
+                                     root.spacerTrack = track.trackInternalId
+                                 }
+                             } else {
+-                                let track = tracksRepeater.itemAt(Logic.getTrackIndexFromPos(y)) as Track
++                                const track = tracksRepeater.itemAt(Logic.getTrackIndexFromPos(y)) as Track
+                                 root.spacerTrack = track.trackInternalId
+                             }
+                         }
+@@ -1721,29 +1721,29 @@ function getTrackColor(audio, header) {
+                 }
+                 if (rubberSelect.visible) {
+                     rubberSelect.visible = false
+-                    const y = rubberSelect.y
+-                    const selectSubs = false
+-                    const selectOnlySubs = false
+-                    const selectionHeight = rubberSelect.height
++                    let rubberY = rubberSelect.y
++                    let selectSubs = false
++                    let selectOnlySubs = false
++                    let selectionHeight = rubberSelect.height
+                     if (root.showSubtitles) {
+-                        selectSubs = y < subtitleTrack.height
+-                        const bottomRubber = y + rubberSelect.height
++                        selectSubs = rubberY < subtitleTrack.height
++                        const bottomRubber = rubberY + rubberSelect.height
+                         if (bottomRubber > subtitleTrack.height) {
+-                            y = Math.max(0, y - subtitleTrack.height)
++                            rubberY = Math.max(0, rubberY - subtitleTrack.height)
+                             if (selectSubs) {
+                                 selectionHeight = bottomRubber - subtitleTrack.height
+                             }
+                         } else {
+-                            y -= subtitleTrack.height
++                            rubberY -= subtitleTrack.height
+                             selectOnlySubs = true
+                         }
+                     }
+-                    const topTrackIx = Logic.getTrackIndexFromPos(Math.max(0, y))
+-                    const bottomTrackIx = Logic.getTrackIndexFromPos(Math.max(0, y) + selectionHeight)
++                    const topTrackIx = Logic.getTrackIndexFromPos(Math.max(0, rubberY))
++                    const bottomTrackIx = Logic.getTrackIndexFromPos(Math.max(0, rubberY) + selectionHeight)
+                     const bottomTrack = tracksRepeater.itemAt(bottomTrackIx) as K.Track
+                     // Check if bottom of rubber selection covers the last track compositions
+-                    console.log('Got rubber bottom: ', y, ' - height: ', selectionHeight, ', TK y: ', Logic.getTrackYFromId(bottomTrack.trackInternalId), ', SCROLLVIEWY: ', scrollView.contentY)
+-                    const selectBottomCompositions = ((y + selectionHeight) - Logic.getTrackYFromId(bottomTrack.trackInternalId)) > (Logic.getTrackHeightByPos(bottomTrackIx) * 0.6)
++                    console.log('Got rubber bottom: ', rubberY, ' - height: ', selectionHeight, ', TK y: ', Logic.getTrackYFromId(bottomTrack.trackInternalId), ', SCROLLVIEW: ', scrollView.contentY)
++                    const selectBottomCompositions = ((rubberY + selectionHeight) - Logic.getTrackYFromId(bottomTrack.trackInternalId)) > (Logic.getTrackHeightByPos(bottomTrackIx) * 0.6)
+                     if (bottomTrackIx >= topTrackIx) {
+                         let t = []
+                         if (!selectOnlySubs) {
