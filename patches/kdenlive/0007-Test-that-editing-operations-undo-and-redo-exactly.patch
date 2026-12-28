@@ -1,0 +1,165 @@
+Test that editing operations undo and redo exactly
+
+diff --git a/tests/CMakeLists.txt b/tests/CMakeLists.txt
+index 46bfc0119a..39b3a067b9 100644
+--- a/tests/CMakeLists.txt
++++ b/tests/CMakeLists.txt
+@@ -16,6 +16,7 @@ set(KdenliveTest_SOURCES
+     compositiontest.cpp
+     dataqueuetest.cpp
+     documenttest.cpp
++    editingtest.cpp
+     effectstest.cpp
+     effectsgrouptest.cpp
+     ffttoolstest.cpp
+diff --git a/tests/editingtest.cpp b/tests/editingtest.cpp
+new file mode 100644
+index 0000000000..e6058584ce
+--- /dev/null
++++ b/tests/editingtest.cpp
+@@ -0,0 +1,145 @@
++/*
++    SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
++*/
++// Editing operations which a script or assistant would use. Each one must succeed, leave the model
++// consistent, undo to exactly what was there and redo to exactly what it did.
++#include "catch.hpp"
++#include "test_utils.hpp"
++// test specific headers
++#include "core.h"
++#include "doc/docundostack.hpp"
++#include "doc/kdenlivedoc.h"
++
++using namespace fakeit;
++
++TEST_CASE("Editing operations undo and redo exactly", "[Editing]")
++{
++    auto binModel = pCore->projectItemModel();
++    binModel->clean();
++    std::shared_ptr<DocUndoStack> undoStack = std::make_shared<DocUndoStack>(nullptr);
++    KdenliveDoc document(undoStack, {2, 2});
++    pCore->projectManager()->testSetDocument(&document);
++    QDateTime documentDate = QDateTime::currentDateTime();
++    KdenliveTests::updateTimeline(false, QString(), QString(), documentDate, 0);
++    auto timeline = document.getTimeline(document.uuid());
++    pCore->projectManager()->testSetActiveTimeline(timeline);
++
++    // track positions: 0 and 1 are audio, 2 and 3 are video
++    const int video = timeline->getTrackIndexFromPosition(2);
++    const int audio = timeline->getTrackIndexFromPosition(1);
++    QString binId = KdenliveTests::createProducerWithSound(pCore->getProjectProfile(), binModel, 100);
++    QMap<int, QString> audioInfo;
++    audioInfo.insert(1, QStringLiteral("stream1"));
++    KdenliveTests::setAudioTargets(timeline, audioInfo);
++
++    // two clips with sound, 100 frames each, at 10 and 150
++    int first;
++    int second;
++    REQUIRE(timeline->requestClipInsertion(binId, video, 10, first));
++    REQUIRE(timeline->requestClipInsertion(binId, video, 150, second));
++
++    auto snapshot = [&]() {
++        REQUIRE(timeline->checkConsistency(timeline->getGuideModel()->getSnapPoints()));
++        QStringList items;
++        for (int track = 0; track < timeline->getTracksCount(); ++track) {
++            const int tid = timeline->getTrackIndexFromPosition(track);
++            for (int id : timeline->getItemsInRange(tid, 0, -1, false)) {
++                items << QStringLiteral("track %1 at %2 for %3").arg(track).arg(timeline->getClipPosition(id)).arg(timeline->getClipPlaytime(id));
++            }
++            items << QStringLiteral("track %1 effects %2").arg(track).arg(timeline->getTrackEffectStackModel(tid)->rowCount());
++        }
++        items.sort();
++        return items.join(QLatin1Char('\n')).toStdString();
++    };
++    const std::string before = snapshot();
++
++    // Run one operation which pushes a single undo entry
++    auto check = [&](const std::function<bool()> &operation) {
++        const int index = undoStack->index();
++        REQUIRE(operation());
++        REQUIRE(undoStack->index() == index + 1);
++        const std::string after = snapshot();
++        REQUIRE(after != before);
++        undoStack->undo();
++        REQUIRE(snapshot() == before);
++        undoStack->redo();
++        REQUIRE(snapshot() == after);
++    };
++    // For operations which only hand back their undo and redo
++    auto checkLambdas = [&](const std::function<bool(Fun &, Fun &)> &operation) {
++        Fun undo = []() { return true; };
++        Fun redo = []() { return true; };
++        REQUIRE(operation(undo, redo));
++        const std::string after = snapshot();
++        REQUIRE(after != before);
++        REQUIRE(undo());
++        REQUIRE(snapshot() == before);
++        REQUIRE(redo());
++        REQUIRE(snapshot() == after);
++    };
++
++    SECTION("delete a clip")
++    {
++        check([&] { return timeline->requestItemDeletion(first); });
++        REQUIRE(timeline->getClipsCount() == 2);
++    }
++    SECTION("double a clip's speed")
++    {
++        check([&] { return timeline->requestClipTimeWarp(first, 200, false, true); });
++        REQUIRE(timeline->getClipPlaytime(first) == 50);
++    }
++    SECTION("lift a zone")
++    {
++        check([&] { return TimelineFunctions::extractZone(timeline, {video, audio}, QPoint(40, 60), true); });
++        REQUIRE(timeline->getClipsCount() == 6);
++        REQUIRE(timeline->getClipPosition(second) == 150);
++    }
++    SECTION("extract a zone")
++    {
++        check([&] { return TimelineFunctions::extractZone(timeline, {video, audio}, QPoint(40, 60), false); });
++        REQUIRE(timeline->getClipPosition(second) == 130);
++    }
++    SECTION("insert space")
++    {
++        checkLambdas([&](Fun &undo, Fun &redo) { return TimelineFunctions::requestInsertSpace(timeline, QPoint(120, 140), undo, redo); });
++        REQUIRE(timeline->getClipPosition(second) == 170);
++    }
++    SECTION("remove space")
++    {
++        checkLambdas([&](Fun &undo, Fun &redo) { return TimelineFunctions::removeSpace(timeline, QPoint(115, 135), undo, redo, {video, audio}, false); });
++        REQUIRE(timeline->getClipPosition(second) == 130);
++    }
++    SECTION("copy and paste")
++    {
++        const QString copied = TimelineFunctions::copyClips(timeline, {first});
++        REQUIRE_FALSE(copied.isEmpty());
++        check([&] { return TimelineFunctions::pasteClips(timeline, copied, video, 300); });
++        REQUIRE(timeline->getClipsCount() == 6);
++    }
++    SECTION("insert several clips at once")
++    {
++        QList<int> ids;
++        check([&] { return TimelineFunctions::requestMultipleClipsInsertion(timeline, {binId, binId}, video, 300, ids, true, false); });
++        REQUIRE(ids.size() == 2);
++    }
++    SECTION("add an effect to a track")
++    {
++        check([&] { return timeline->addTrackEffect(video, QStringLiteral("sepia")); });
++    }
++    SECTION("delete every clip after a position")
++    {
++        check([&] { return TimelineFunctions::requestDeleteAllClipsFrom(timeline, video, 120); });
++        REQUIRE(timeline->getClipsCount() == 2);
++    }
++    SECTION("mark the gaps")
++    {
++        const int markers = document.getTimeline(document.uuid())->getGuideModel()->rowCount();
++        REQUIRE(TimelineFunctions::addMarkersAtGaps(timeline));
++        REQUIRE(timeline->getGuideModel()->rowCount() > markers);
++        undoStack->undo();
++        REQUIRE(timeline->getGuideModel()->rowCount() == markers);
++    }
++
++    timeline.reset();
++    pCore->projectManager()->closeCurrentDocument(false, false);
++}
