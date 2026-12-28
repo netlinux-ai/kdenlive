@@ -1,0 +1,14 @@
+filetest: include QTemporaryDir
+
+diff --git a/tests/filetest.cpp b/tests/filetest.cpp
+index 037a62fc78..b26ddabe17 100644
+--- a/tests/filetest.cpp
++++ b/tests/filetest.cpp
+@@ -9,6 +9,7 @@
+ #include "timeline2/model/builders/meltBuilder.hpp"
+ 
+ #include <QDomImplementation>
++#include <QTemporaryDir>
+ #include <QTemporaryFile>
+ #include <QUndoGroup>
+ 
