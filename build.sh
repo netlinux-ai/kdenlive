@@ -40,7 +40,8 @@ fi
 echo "== MLT $(git -C "$S/mlt" describe --tags --always --dirty) (-j$JOBS)"
 cmake -S "$S/mlt" -B "$B/mlt-build" -GNinja "${CC[@]}" \
   -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_INSTALL_PREFIX="$P" -DCMAKE_INSTALL_RPATH="$RPATH" \
-  -DMOD_XINE=OFF -DMOD_RNNOISE=OFF -DMOD_OPENCV=ON -DMOD_GLAXNIMATE_QT6=ON -DCLANG_FORMAT=OFF
+  -DMOD_XINE=OFF -DMOD_RNNOISE=OFF -DMOD_OPENCV=ON -DMOD_GLAXNIMATE_QT6=ON -DCLANG_FORMAT=OFF \
+  -DBUILD_TESTING=ON
 nice ninja -C "$B/mlt-build" -j"$JOBS"
 ninja -C "$B/mlt-build" install >/dev/null
 

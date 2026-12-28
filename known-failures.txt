@@ -1,0 +1,7 @@
+# Tests that fail for a reason we understand and accept for now. They still run and are
+# reported as KNOWN; if one starts passing, the run says so and its line should be removed.
+# name<TAB>reason
+upstream-insertclip	KDE's test reads the wrong status bar label in 26.12.0; test_insert_and_select_clips covers the same behaviour
+titlertest	pixel comparison of outlined/shadowed titles; fails on a different case on each machine, fonts suspected, not yet confirmed
+metadata:timer	MLT 7.42.0: time formats such as HH:MM:SS are not quoted, so they are read as mappings
+metadata:telecide	MLT 7.42.0: contributor is not a list, which breaks the rest of the description

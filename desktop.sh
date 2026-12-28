@@ -1,7 +1,7 @@
 #!/bin/bash
 # On the desktop: fetch the latest build from the dev server and run it.
 # Usage: ./desktop.sh [--build] [--test] [--no-run] [kdenlive args]
-#   --build   build on the server first      --test   run the tests there first
+#   --build   build on the server first      --test   run all the tests there first
 # Optional: DEV=hostname
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")" && pwd)
@@ -13,7 +13,7 @@ run=1
 while [ $# -gt 0 ]; do
   case $1 in
     --build) ssh "$DEV" "$R/build.sh" ;;
-    --test) ssh "$DEV" "$R/test.sh" || echo "== TESTS FAILED (see above); continuing with this build" >&2 ;;
+    --test) ssh "$DEV" "$R/test-all.sh" || echo "== TESTS FAILED (see above); continuing with this build" >&2 ;;
     --no-run) run=0 ;;
     *) break ;;
   esac

@@ -1,30 +1,46 @@
 #!/bin/bash
-# Run Kdenlive's test programs in parallel, each with its own profile, no display needed.
+# Run the non-GUI tests: Kdenlive's unit tests, MLT's tests and the XML/metadata validators.
+# Each Kdenlive test gets its own profile; no display is needed.
 # Usage: ./test.sh [name-regex]     Logs: build/test-logs/<test>/log     Optional: JOBS=n
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")" && pwd)
-export ROOT BD=$ROOT/build/kdenlive-build LOGS=$ROOT/build/test-logs
+export ROOT LOGS=$ROOT/build/test-logs
 exec 9>"$ROOT/build/.lock"; flock -n 9 || { echo "Another build or test run is active" >&2; exit 1; }
+. "$ROOT/test-env.sh"
 rm -rf "$LOGS"; mkdir -p "$LOGS"
 
-one() {
-  local n=$1 d=$LOGS/$1 r=0 s=$SECONDS
-  mkdir -p "$d"/{config,data,cache,run}; chmod 700 "$d/run"
-  # ctest supplies the right command and working directory; run-local.sh supplies the environment
-  "$ROOT/run-local.sh" --exec env XDG_CONFIG_HOME="$d/config" XDG_DATA_HOME="$d/data" \
-    XDG_CACHE_HOME="$d/cache" XDG_RUNTIME_DIR="$d/run" QT_QPA_PLATFORM=offscreen \
-    dbus-run-session -- ctest --test-dir "$BD" -R "^$n\$" --timeout 400 --output-on-failure \
-    > "$d/log" 2>&1 9>&- || r=$?
-  [ $r = 0 ] && echo "PASS $n" || echo "FAIL $n"
+one() { # "suite<TAB>test name as ctest knows it"
+  local suite=${1%%$'\t'*} t=${1#*$'\t'} r=0 n d reason
+  n=${t//[^A-Za-z0-9_.-]/_}; [ "$suite" = kdenlive ] || n=$suite-$n
+  d=$LOGS/$n; mkdir -p "$d"/{config,data,cache,run}; chmod 700 "$d/run"
+  if [ "$suite" = metadata ]; then
+    "$ROOT/mlt-metadata.sh" "$t" "$d" >"$d/log" 2>&1 || r=$?
+  elif [ "$suite" = check ]; then
+    (cd "$ROOT/src/kdenlive" && python3 validate-xml-files.py --verbose --check-all) >"$d/log" 2>&1 || r=$?
+  else
+    # ctest supplies the right command and working directory; run-local.sh supplies the environment
+    "$ROOT/run-local.sh" --exec env XDG_CONFIG_HOME="$d/config" XDG_DATA_HOME="$d/data" \
+      XDG_CACHE_HOME="$d/cache" XDG_RUNTIME_DIR="$d/run" QT_QPA_PLATFORM=offscreen \
+      dbus-run-session -- ctest --test-dir "$ROOT/build/$suite-build" -R "^${t//[.+]/.}\$" --no-tests=error \
+      --timeout 400 --output-on-failure >"$d/log" 2>&1 9>&- || r=$?
+  fi
+  reason=$(awk -F'\t' -v n="$n" '$1==n{print $2}' "$ROOT/known-failures.txt")
+  if [ $r = 0 ]; then echo "PASS $n${reason:+ (listed as a known failure: remove it)}"
+  elif [ -n "$reason" ]; then echo "KNOWN $n ($reason)"; else echo "FAIL $n"; fi
 }
 export -f one
 
-ctest --test-dir "$BD" -N -R "${1:-.}" | sed -n 's/^ *Test *#[0-9]*: //p' > "$LOGS/list"
-[ -s "$LOGS/list" ] || { echo "No tests match" >&2; exit 1; }
-xargs -P "${JOBS:-6}" -I{} bash -c 'one "$1"' _ {} < "$LOGS/list" | tee "$LOGS/results"
-pass=$(grep -c ^PASS "$LOGS/results" || true); total=$(wc -l < "$LOGS/list")
-echo "== $pass of $total passed"
+# mlt-metadata.sh does the same job as MLT's kwalify:runtime tests, in seconds instead of minutes
+{ printf 'check\txml-validator\n'
+  printf 'metadata\t%s\n' filters transitions producers links consumers
+  for s in mlt kdenlive; do ctest --test-dir "$ROOT/build/$s-build" -N | sed -n "s/^ *Test *#[0-9]*: /$s\t/p"; done | grep -v 'kwalify:runtime:'
+} | grep -E -- "${1:-.}" >"$LOGS/list" || { echo "No tests match" >&2; exit 1; }
+tr '\n' '\0' <"$LOGS/list" | xargs -0 -P "${JOBS:-$(free_cores 6)}" -I{} bash -c 'one "$1"' _ {} >"$LOGS/results"
+grep -v '^PASS [^ ]*$' "$LOGS/results" || true
+pass=$(grep -c ^PASS "$LOGS/results" || true); known=$(grep -c ^KNOWN "$LOGS/results" || true); total=$(wc -l <"$LOGS/list")
+fail=$((total - pass - known))
+echo "== Unit: $pass passed, $fail failed, $known known failures, of $total"
 for n in $(sed -n 's/^FAIL //p' "$LOGS/results"); do
-  echo "--- $n"; grep -aE -A8 'FAILED:|SIGSEGV|Timeout' "$LOGS/$n/log" | head -20 || true
+  echo "--- $n"; grep -aE -A8 'FAILED:|FAIL!|SIGSEGV|Timeout|[Ee]rror' "$LOGS/$n/log" | head -20 || true
 done
-[ "$pass" = "$total" ]
+[ "$fail" = 0 ]

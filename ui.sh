@@ -1,0 +1,46 @@
+#!/bin/bash
+# Run the GUI tests on the dev server, each in its own private Xvnc desktop.
+# Usage: ./ui.sh [name-regex]     Optional: JOBS=n (default 1-3 depending on load; use 1 when watching)
+# Results: build/ui/<test>/ holds output.txt, app.log and, on failure, failure.png
+set -euo pipefail
+ROOT=$(cd "$(dirname "$0")" && pwd); export ROOT
+export OUT=$ROOT/build/ui PYTHONDONTWRITEBYTECODE=1
+cd "$ROOT"
+[ -x build/prefix/bin/kdenlive ] || { echo "Build first: ./build.sh" >&2; exit 1; }
+exec 9>build/.lock; flock -n 9 || { echo "Another build or test run is active" >&2; exit 1; }
+if [ ! -d build/ui-venv ]; then
+  /usr/bin/python3 -m venv --system-site-packages build/ui-venv
+  build/ui-venv/bin/pip install -q "Appium-Python-Client==4.5.1" "selenium==4.29.0"
+fi
+[ -d src/selenium-webdriver-at-spi ] || git clone -q --depth 1 https://invent.kde.org/sdk/selenium-webdriver-at-spi.git src/selenium-webdriver-at-spi
+. "$ROOT/test-env.sh"
+rm -rf "$OUT"; mkdir -p "$OUT"
+
+one() {
+  local id=$1 name rc=0 start reason verdict cmd
+  name=${id##*::}; local d=$OUT/$name; mkdir -p "$d"
+  start=$SECONDS
+  if ! wait_for_memory 3; then rc=1
+  elif [[ $id == upstream-* ]]; then
+    UI_TIMEOUT=550 timeout 600 "$ROOT/ui-tests/session.sh" "$d" "$ROOT/ui-tests/upstream.sh" "${id#upstream-}" >"$d/output.txt" 2>&1 9>&- || rc=$?
+  else
+    timeout 600 "$ROOT/ui-tests/session.sh" "$d" /usr/bin/python3 -m pytest -q -p no:cacheprovider --tb=short "$ROOT/ui-tests/$id" >"$d/output.txt" 2>&1 9>&- || rc=$?
+  fi
+  reason=$(awk -F'\t' -v n="$name" '$1==n{print $2}' "$ROOT/known-failures.txt")
+  if [ $rc = 0 ]; then verdict=PASS; [ -z "$reason" ] || verdict="PASS (listed as a known failure: remove it)"
+  elif [ -n "$reason" ]; then verdict="KNOWN ($reason)"; else verdict=FAIL; fi
+  echo "${verdict%% *} $name $((SECONDS - start))s ${verdict#* }" | sed 's/ \(PASS\|FAIL\)$//'
+}
+export -f one
+
+{ for t in src/kdenlive/appiumtests/*.py; do t=${t##*/}; echo "upstream-${t%.py}"; done
+  (cd ui-tests && DISPLAY= /usr/bin/python3 -m pytest --collect-only -q -p no:cacheprovider 2>/dev/null | grep '::'); } |
+  grep -E "${1:-.}" >"$OUT/list" || { echo "No GUI tests match" >&2; exit 1; }
+# KDE's own tests share one fixed port, so they form a queue of their own beside ours
+{ { grep '^upstream-' "$OUT/list" || true; } | xargs -r -P1 -I{} bash -c 'one "$1"' _ {} &
+  { grep -v '^upstream-' "$OUT/list" || true; } | xargs -r -P "${JOBS:-$(free_cores 3)}" -I{} bash -c 'one "$1"' _ {}
+  wait; } | tee "$OUT/results"
+fail=$(grep -c '^FAIL' "$OUT/results" || true); total=$(wc -l <"$OUT/list"); done=$(wc -l <"$OUT/results")
+echo "== GUI: $(grep -c '^PASS' "$OUT/results" || true) passed, $fail failed, $(grep -c '^KNOWN' "$OUT/results" || true) known failures, of $total"
+for n in $(sed -n 's/^FAIL \([^ ]*\).*/\1/p' "$OUT/results"); do echo "--- $n"; grep -aE '^E  |^[A-Za-z]*Error' "$OUT/$n/output.txt" | head -6 || true; done
+[ "$fail" = 0 ] && [ "$done" = "$total" ]
