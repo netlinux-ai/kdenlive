@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kdenlive with AI editing: requirements and research</title>
+<style>
+  :root { --bg:#fbfbf9; --fg:#1d2127; --muted:#5d6672; --line:#d9dce1; --card:#fff;
+          --accent:#1769aa; --soft:#e8f1f9; --warm:#fdf0dc; --warmline:#c88a2d; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#15181c; --fg:#e6e8eb; --muted:#9aa4b0; --line:#333a43; --card:#1c2026;
+            --accent:#6db4ee; --soft:#1d2d3c; --warm:#33281a; --warmline:#d39b45; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.6 system-ui,sans-serif; }
+  main { max-width:920px; margin:0 auto; padding:40px 22px 80px; }
+  h1 { font-size:1.9rem; line-height:1.25; margin:0 0 6px; }
+  h2 { margin:44px 0 12px; padding-bottom:6px; border-bottom:2px solid var(--line); font-size:1.35rem; }
+  h3 { margin:24px 0 8px; font-size:1.05rem; }
+  .muted { color:var(--muted); }
+  a { color:var(--accent); }
+  table { width:100%; border-collapse:collapse; margin:12px 0; font-size:.94rem; }
+  th,td { text-align:left; vertical-align:top; padding:8px 10px; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:600; }
+  td.id { white-space:nowrap; font-weight:600; color:var(--accent); }
+  .note { background:var(--soft); border-left:4px solid var(--accent); padding:12px 16px; margin:16px 0; }
+  .table { overflow-x:auto; }
+  code { font-size:.9em; }
+  figure { margin:18px 0; }
+  figcaption { color:var(--muted); font-size:.88rem; margin-top:6px; }
+  svg { width:100%; height:auto; display:block; }
+  svg text { fill:var(--fg); font:14px system-ui,sans-serif; }
+  svg .small { fill:var(--muted); font-size:12px; }
+  svg .head { font-weight:700; }
+  svg .box { fill:var(--card); stroke:var(--line); stroke-width:1.5; }
+  svg .ours { fill:var(--soft); stroke:var(--accent); stroke-width:1.5; }
+  svg .human { fill:var(--warm); stroke:var(--warmline); stroke-width:1.5; }
+  svg .flow { stroke:var(--muted); stroke-width:1.8; fill:none; marker-end:url(#tip); }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Kdenlive with AI editing</h1>
+<p class="muted">Requirements and research. Draft of 29 December 2026.</p>
+
+<h2 id="purpose">1. What we want</h2>
+<p>Type a request into Kdenlive, on a new or existing project, and have an AI carry it out on the
+timeline while you watch. Then carry on editing by hand: add, move, replace, annotate, process the
+audio, apply effects. The AI and the person work on the same project.</p>
+<p>Editing by script alone already works: the Prius CAN bus video was produced that way with
+Antigravity and Gemini. The reason to build this into an editor is that <strong>a skilled person can
+then apply their own judgement and tools to the result</strong>.</p>
+<p>This is not intended as a competing product. It is a tool that has to work well for its author.
+If others use it, so much the better. The working belief is that Kdenlive's maturity is what will
+make it worthwhile; section&nbsp;8 says how that could be tested.</p>
+
+<h2 id="principles">2. Principles</h2>
+<div class="table"><table>
+<tr><th>No.</th><th>Requirement</th></tr>
+<tr><td class="id">P1</td><td>Everything the AI makes is ordinary Kdenlive material (clips, effects, titles, subtitles, guides) that can be moved, changed or deleted. Not a flattened render.</td></tr>
+<tr><td class="id">P2</td><td>Manual changes stand. The AI reads the timeline as it is now and does not undo a person's work to get back to its own plan.</td></tr>
+<tr><td class="id">P3</td><td>The AI can be limited to the current selection, for example "clean up this audio" or "put an arrow on that".</td></tr>
+<tr><td class="id">P4</td><td>Audio can be extracted, processed elsewhere and swapped back without losing cuts or sync.</td></tr>
+<tr><td class="id">P5</td><td>Source files are never modified.</td></tr>
+<tr><td class="id">P6</td><td>Changes appear one at a time. The person can pause, step in, undo one step, or undo everything from one request.</td></tr>
+<tr><td class="id">P7</td><td>Publishing, deleting and anything that costs money asks first.</td></tr>
+<tr><td class="id">P8</td><td>No particular model is required. Gemini is the first target.</td></tr>
+<tr><td class="id">P9</td><td>Faults the AI provokes are fixed in Kdenlive itself.</td></tr>
+</table></div>
+
+<h2 id="design">3. How it fits together</h2>
+<figure>
+<svg viewBox="0 0 880 370" role="img" aria-label="The person and the AI both edit one Kdenlive project">
+  <defs><marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#808a96"/></marker></defs>
+
+  <rect class="human" x="20" y="30" width="150" height="80" rx="8"/>
+  <text class="head" x="95" y="66" text-anchor="middle">Person</text>
+  <text class="small" x="95" y="88" text-anchor="middle">prompts and edits</text>
+
+  <rect class="box" x="215" y="10" width="440" height="350" rx="10"/>
+  <text class="head" x="240" y="250">Kdenlive</text>
+
+  <rect class="ours" x="240" y="50" width="180" height="62" rx="8"/>
+  <text x="330" y="77" text-anchor="middle">Prompt panel</text>
+  <text class="small" x="330" y="97" text-anchor="middle">conversation, pause, undo</text>
+
+  <rect class="box" x="450" y="50" width="180" height="62" rx="8"/>
+  <text x="540" y="77" text-anchor="middle">Normal editing</text>
+  <text class="small" x="540" y="97" text-anchor="middle">timeline, effects, audio</text>
+
+  <rect class="ours" x="240" y="155" width="180" height="62" rx="8"/>
+  <text x="330" y="182" text-anchor="middle">Agent loop</text>
+  <text class="small" x="330" y="202" text-anchor="middle">send, run tools, repeat</text>
+
+  <rect class="ours" x="240" y="270" width="180" height="70" rx="8"/>
+  <text x="330" y="300" text-anchor="middle">Editing tools</text>
+  <text class="small" x="330" y="321" text-anchor="middle">check input, then act</text>
+
+  <rect class="box" x="450" y="270" width="180" height="70" rx="8"/>
+  <text x="540" y="300" text-anchor="middle">Project</text>
+  <text class="small" x="540" y="321" text-anchor="middle">bin and timeline</text>
+
+  <rect class="box" x="700" y="155" width="160" height="62" rx="8"/>
+  <text x="780" y="182" text-anchor="middle">Model</text>
+  <text class="small" x="780" y="202" text-anchor="middle">Gemini or local</text>
+
+  <rect class="box" x="700" y="270" width="160" height="70" rx="8"/>
+  <text x="780" y="300" text-anchor="middle">Helpers</text>
+  <text class="small" x="780" y="321" text-anchor="middle">speech, sync, catalog</text>
+
+  <path class="flow" d="M170 70 H237"/>
+  <path class="flow" d="M95 30 V3 H540 V47"/>
+  <path class="flow" d="M330 112 V152"/>
+  <path class="flow" d="M330 217 V267"/>
+  <path class="flow" d="M423 186 H697" marker-start="url(#tip)"/>
+  <path class="flow" d="M423 305 H447"/>
+  <path class="flow" d="M540 115 V267"/>
+  <path class="flow" d="M360 342 V354 H780 V343"/>
+</svg>
+<figcaption>Blue is new work; orange is the person. Both routes end in the same project.</figcaption>
+</figure>
+
+<ul>
+<li><strong>The agent loop is inside Kdenlive.</strong> It talks to the model over an OpenAI-compatible
+API, configured by address, key and model name. No Antigravity, helper scripts or MCP in between.
+Google still labels its
+<a href="https://aistudio.google.com/docs/openai">compatible endpoint</a> beta.</li>
+<li><strong>Tools are declared to the model</strong> with a name, description and typed parameters. It
+replies with calls, Kdenlive runs them and returns the result.</li>
+<li><strong>Effects are looked up, not listed.</strong> With 355 effects, one tool searches them and
+another describes one, generated from Kdenlive's own effect description files.</li>
+<li><strong>Each request carries a short timeline summary</strong>, and each edit returns only what
+changed.</li>
+<li><strong>House rules live in plain files</strong> that go into the system prompt, so a mistake is
+corrected once. The person edits them, or approves the model's proposed additions.</li>
+</ul>
+
+<h2 id="tools">4. First tools</h2>
+<div class="table"><table>
+<tr><th>Group</th><th>Tools</th></tr>
+<tr><td>Look</td><td>read the timeline; read the selection; grab a frame to see the result</td></tr>
+<tr><td>Find</td><td>search the footage catalog; import media into the project</td></tr>
+<tr><td>Edit</td><td>place, split, trim, move and delete clips; keep picture and sound together</td></tr>
+<tr><td>Speech</td><td>transcribe; cut by deleting words from the transcript; add subtitles</td></tr>
+<tr><td>Effects</td><td>search, describe, add and keyframe effects</td></tr>
+<tr><td>Markers</td><td>add guides and chapters</td></tr>
+<tr><td>Audio</td><td>sync two recordings; extract and replace audio</td></tr>
+</table></div>
+<p>Related edits can be sent as one batch, which is one undo step. Every tool rejects impossible input
+with a message the model can act on.</p>
+
+<h2 id="acceptance">5. First real test: the Prius video</h2>
+<p>Rebuild an existing, published video as a Kdenlive project from the same footage and cut list.</p>
+<div class="table"><table>
+<tr><th>Needed</th><th>In Kdenlive</th></tr>
+<tr><td>Join split phone recordings</td><td>Clips end to end</td></tr>
+<tr><td>Sync camera to screen recording</td><td>Audio alignment</td></tr>
+<tr><td>Seven cuts snapped to quiet points, short fades</td><td>Cuts and audio fades; finding quiet points is a new tool</td></tr>
+<tr><td>Zooms into screen areas, gliding picture-in-picture</td><td>Keyframed transforms</td></tr>
+<tr><td>Blur over a postcode</td><td>Blur over a region</td></tr>
+<tr><td>High-pass, noise reduction, loudness to -14&nbsp;LUFS</td><td>Audio effects; two-pass loudness still to be checked</td></tr>
+<tr><td>Animated intro, epilogue and wiring diagram</td><td>Made by a separate tool, imported as clips</td></tr>
+<tr><td>Captions and chapters</td><td>Subtitles and guides</td></tr>
+</table></div>
+
+<h3>Rules already learned (from the production playbook)</h3>
+<ul>
+<li>Check generated narration by transcribing it back, then by listening.</li>
+<li>Keep a pronunciation list for technical words.</li>
+<li>Start each chapter on a bright frame, not a fade from black.</li>
+<li>Do not begin a chapter title with a currency symbol; YouTube strips it.</li>
+<li>Always concatenate split camera files first.</li>
+<li>Check the screen for postcodes and other private details before publishing.</li>
+</ul>
+
+<h2 id="stages">6. Order of work</h2>
+<figure>
+<svg viewBox="0 0 880 130" role="img" aria-label="Five stages, the first under way">
+  <rect class="ours" x="5" y="20" width="160" height="90" rx="8"/>
+  <rect class="box" x="185" y="20" width="160" height="90" rx="8"/>
+  <rect class="box" x="365" y="20" width="160" height="90" rx="8"/>
+  <rect class="box" x="545" y="20" width="160" height="90" rx="8"/>
+  <rect class="box" x="725" y="20" width="150" height="90" rx="8"/>
+  <text class="head" x="85" y="55" text-anchor="middle">1. Harden</text><text class="small" x="85" y="80" text-anchor="middle">under way</text>
+  <text class="head" x="265" y="55" text-anchor="middle">2. Tools</text><text class="small" x="265" y="80" text-anchor="middle">tested by script,</text><text class="small" x="265" y="97" text-anchor="middle">no AI</text>
+  <text class="head" x="445" y="55" text-anchor="middle">3. Panel + model</text><text class="small" x="445" y="80" text-anchor="middle">first job: cut dead</text><text class="small" x="445" y="97" text-anchor="middle">air and coughs</text>
+  <text class="head" x="625" y="55" text-anchor="middle">4. Richer edits</text><text class="small" x="625" y="80" text-anchor="middle">zooms, blur, audio,</text><text class="small" x="625" y="97" text-anchor="middle">subtitles</text>
+  <text class="head" x="800" y="55" text-anchor="middle">5. Extras</text><text class="small" x="800" y="80" text-anchor="middle">animations,</text><text class="small" x="800" y="97" text-anchor="middle">publishing</text>
+  <path class="flow" d="M167 65 H182"/><path class="flow" d="M347 65 H362"/><path class="flow" d="M527 65 H542"/><path class="flow" d="M707 65 H722"/>
+</svg>
+</figure>
+<h3>Where stage 1 stands</h3>
+<ul>
+<li>Test coverage is 30.0% of lines and 37.2% of functions. Dialogs, project handling and assets are weakest.</li>
+<li>A random editing test found several faults that lose or corrupt work; they are fixed. 800 random sequences then passed.</li>
+<li>Not yet exercised at random: subtitles, guides, project bin, multiple sequences, time remapping, keyframed effects.</li>
+<li>Known and not fixed faults are listed in <a href="BUGS.md">BUGS.md</a>.</li>
+</ul>
+
+<h2 id="models">7. Models</h2>
+<div class="table"><table>
+<tr><th>Choice</th><th>For</th><th>Against</th></tr>
+<tr><td>Gemini API</td><td>Likely fast enough for live editing</td><td>Needs a key, billed separately from Antigravity; transcripts and frames go to Google</td></tr>
+<tr><td>Local Qwen4-35B on the P40 server</td><td>Free and private; accepts images and video; returned a correct tool call in a test</td><td>Slow in that one test: about 14&nbsp;seconds for a tiny request</td></tr>
+</table></div>
+<p>The model has no general access to the computer: it can only use the tools Kdenlive offers. Running
+generated code (as used for the animations) is left outside the first versions.</p>
+
+<h2 id="research">8. Research: what others are doing</h2>
+<p class="muted">From web searches on 29 December 2026, largely trade sites and vendor blogs. None of
+these products has been tried.</p>
+<div class="table"><table>
+<tr><th>Product</th><th>What is reported</th></tr>
+<tr><td>Adobe Premiere</td><td><a href="https://community.adobe.com/announcements-727/meet-your-new-assistant-editor-ai-assistant-in-premiere-pro-is-now-in-public-beta-1629317">AI Assistant</a> in public beta since June 2026: edits the open project from typed requests, with undo of its last turn.</td></tr>
+<tr><td>DaVinci Resolve 21.1</td><td><a href="https://ymcinema.com/2026/09/09/davinci-resolve-21-1-chatgpt-claude-ai-assistants/">Outside assistants control it over MCP</a>. Paid Studio edition only.</td></tr>
+<tr><td>OpenChatCut</td><td><a href="https://github.com/0xsline/OpenChatCut">Open-source browser editor</a> with a built-in agent. Examined below.</td></tr>
+<tr><td>Kdenlive, Shotcut</td><td>No built-in chat agent found.</td></tr>
+</table></div>
+
+<h3>OpenChatCut, from reading its code</h3>
+<p>TypeScript and React, AGPL licence, mostly one author, with a paid desktop edition. About 220,000
+lines of code and 100,000 of checks. <strong>It has not been run.</strong></p>
+<ul>
+<li><strong>Not AI-only.</strong> It has timeline dragging, a blade tool, ripple delete, keyframes, markers,
+shortcuts, a properties panel and on-preview transforms.</li>
+<li><strong>Strong:</strong> its agent side (around a hundred tools, change review, frame checking,
+transcript editing) and animations made from code.</li>
+<li><strong>Looks thin:</strong> a search found no compressor, reverb or equaliser, and no extract-audio
+command in the interface.</li>
+<li><strong>Possible weak spot:</strong> export composites frames in a browser. Its
+<a href="https://github.com/0xsline/OpenChatCut/blob/main/MACOS-RENDER-TUNING.md">own notes</a> show a
+61-second 60&nbsp;fps edit taking about four minutes on an Apple M4 Max.</li>
+<li>It depends on <a href="https://github.com/remotion-dev/remotion/blob/main/LICENSE.md">Remotion</a>,
+free for individuals and small companies only.</li>
+</ul>
+<p><strong>Ideas to take:</strong> timeline summary with each request; changes-only results; loading
+tools on demand; checking rendered frames; cutting by transcript; batched edits; treating transcripts,
+filenames and on-screen text as material and never as instructions; confirmation between major stages
+with an automatic mode. Ideas only, no code: it is a different language and a stricter licence.</p>
+
+<h3 id="investigate">Still to investigate</h3>
+<p>Run it, and record what it can do and where it stops:</p>
+<div class="table"><table>
+<tr><th>Question</th><th>How to find out</th></tr>
+<tr><td>Can it rebuild the Prius video?</td><td>Give it the same footage and requirements as section 5</td></tr>
+<tr><td>How well does it cope with long, large recordings?</td><td>The 12-minute 1080p phone and screen files</td></tr>
+<tr><td>How long do preview and export take?</td><td>Time the same edit there and in Kdenlive on the same machine</td></tr>
+<tr><td>What can a person not do by hand?</td><td>Try the audio round trip (P4), arrows and text, effects</td></tr>
+<tr><td>Do manual changes survive the next request (P2)?</td><td>Edit between two prompts</td></tr>
+<tr><td>How well does it work with Gemini and with the local model?</td><td>Same requests on both</td></tr>
+</table></div>
+<p>Premiere's assistant is worth the same trial if access is available.</p>
+
+<h2 id="open">9. Open questions and risks</h2>
+<ul>
+<li>Judgement is likely harder than plumbing: which tangent to cut, what is worth zooming into. Expect frequent correction at first.</li>
+<li>How one-prompt undo should behave when manual edits have been made in between.</li>
+<li>Whether the model's proposed edits are applied directly, or shown for approval, by default.</li>
+<li>Whether the changes are offered to the Kdenlive project or kept in our own build.</li>
+<li>Kdenlive is GPL, so a distributed version must offer its source.</li>
+</ul>
+
+</main>
+</body>
+</html>
