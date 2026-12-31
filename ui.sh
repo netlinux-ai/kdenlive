@@ -12,7 +12,11 @@ if [ ! -d build/ui-venv ]; then
   /usr/bin/python3 -m venv --system-site-packages build/ui-venv
   build/ui-venv/bin/pip install "Appium-Python-Client==4.5.1" "selenium==4.29.0"
 fi
-[ -d src/selenium-webdriver-at-spi ] || git clone --depth 1 https://invent.kde.org/sdk/selenium-webdriver-at-spi.git src/selenium-webdriver-at-spi
+# KDE's test driver, at the version these tests were last run with
+if [ ! -d src/selenium-webdriver-at-spi ]; then
+  git clone https://invent.kde.org/sdk/selenium-webdriver-at-spi.git src/selenium-webdriver-at-spi
+  git -C src/selenium-webdriver-at-spi checkout -q 7048cac5621190d4e6aae3f68d71f87caccd8b5a
+fi
 . "$ROOT/test-env.sh"
 rm -rf "$OUT"; mkdir -p "$OUT"
 
